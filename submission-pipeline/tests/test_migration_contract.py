@@ -361,6 +361,10 @@ def test_ingredient_enrichment_ddl_tolerates_schema_drift():
     schema = migration.read_text().split("CREATE OR REPLACE FUNCTION", 1)[0]
     assert "CREATE TABLE IF NOT EXISTS public.ingredient_enrichment_queue" in schema
     assert "CREATE INDEX IF NOT EXISTS ingredient_enrichment_queue_status_idx" in schema
+    assert schema.index("ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'unfilled'") < (
+        schema.index("CREATE INDEX IF NOT EXISTS ingredient_enrichment_queue_status_idx")
+    )
+    assert "ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now()" in schema
     for column in ("anthropic_batch_id", "claim_id", "locked_at", "attempt_count", "review_reason"):
         assert f"ADD COLUMN IF NOT EXISTS {column}" in schema
     assert "ALTER COLUMN attempt_count SET DEFAULT 0" in schema
