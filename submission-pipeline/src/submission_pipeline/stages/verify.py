@@ -19,6 +19,7 @@ from .. import db, matching
 from ..config import settings
 from ..evidence import SPELLING_SOURCES, has_spelling_disagreement
 from ..llm import batch as llm_batch
+from ..llm.json_output import extract_json
 from ..llm.prompts import render
 from ..models import Evidence, Hypothesis, ProductFinding, TokenJudgment
 from ..normalize import normalize_name
@@ -630,7 +631,10 @@ def _matched_fields(choice: Hypothesis) -> dict[str, Any]:
 
 
 def parse_token_judgment(text: str | None) -> TokenJudgment:
-    data = _extract_json(text)
+    try:
+        data = extract_json(text)
+    except json.JSONDecodeError:
+        data = None
     required = {"verdict", "choice_id", "confidence", "reason"}
     if not isinstance(data, dict) or not required.issubset(data):
         return TokenJudgment("unknown", None, 0.0, "no parseable result")
@@ -657,7 +661,10 @@ def parse_token_judgment(text: str | None) -> TokenJudgment:
 
 
 def parse_product_finding(text: str | None) -> ProductFinding | None:
-    data = _extract_json(text)
+    try:
+        data = extract_json(text)
+    except json.JSONDecodeError:
+        data = None
     if not isinstance(data, dict) or type(data.get("found")) is not bool:
         return None
     reason = data.get("reason")
@@ -825,15 +832,3 @@ def coverage(submitted: list[str], online: list[str]) -> tuple[float, float]:
             used.add(match)
             matches += 1
     return matches / len(left), matches / len(right)
-
-
-def _extract_json(text: str | None) -> Any:
-    if not text:
-        return None
-    match = re.search(r"\{.*\}", text, re.DOTALL)
-    if not match:
-        return None
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None

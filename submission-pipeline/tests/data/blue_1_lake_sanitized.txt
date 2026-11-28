@@ -1,0 +1,16 @@
+```json
+{
+  "rating": "yippe",
+  "functions": [
+    "colorant_opacifying"
+  ],
+  "quick_facts": [
+    "Blue 1 Lake is the aluminum salt form of FD&C Blue No. 1.",
+    "Lake pigments are insoluble and suited to dry cosmetic formulations."
+  ],
+  "summary": "Blue 1 Lake is a synthetic colorant used in cosmetics.",
+  "details": "Blue 1 Lake is the insoluble form of FD&C Blue No. 1, used in dry color cosmetics.",
+  "confidence": 0.85,
+  "rationale": "Well-established cosmetic colorant with a clear functional role as a colorant."
+}
+```

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +7,11 @@ from typer.testing import CliRunner
 
 from submission_pipeline import cli, db
 from submission_pipeline.config import settings
-from submission_pipeline.enrichment import parse_enrichment, review_reason
+from submission_pipeline.enrichment import (
+    EnrichmentValidationError,
+    parse_enrichment,
+    review_reason,
+)
 from submission_pipeline.stages import enrich
 
 
@@ -64,13 +69,46 @@ def test_valid(payload):
     ],
 )
 def test_invalid(payload, change):
-    assert parse_enrichment(json.dumps(payload | change), ["humectant"]) is None
+    with pytest.raises(EnrichmentValidationError) as caught:
+        parse_enrichment(json.dumps(payload | change), ["humectant"])
+    reason = str(caught.value)
+    assert reason.startswith("invalid_enrichment_result: ")
+    assert next(iter(change)) in reason
+    if change == {"functions": ["made-up"]}:
+        assert "functions not in catalog: made-up" in reason
+    else:
+        assert "(" in reason
 
 
 @pytest.mark.parametrize("text", ["", "not json", "{}", "```json\n{}\n```", "{} trailing"])
 def test_parse_failure(text):
-    assert parse_enrichment(text, []) is None
-    assert review_reason(None, 0.8) == "invalid_enrichment_result"
+    with pytest.raises(EnrichmentValidationError) as caught:
+        parse_enrichment(text, [])
+    reason = str(caught.value)
+    assert reason.startswith("invalid_enrichment_result: ")
+    assert "No JSON object found" in reason or "Field required (missing)" in reason
+
+
+@pytest.fixture
+def captured_blue_1_lake():
+    return (Path(__file__).parent / "data" / "blue_1_lake_sanitized.txt").read_text()
+
+
+def test_captured_fenced_enrichment(captured_blue_1_lake):
+    result = parse_enrichment(captured_blue_1_lake, ["colorant_opacifying"])
+    assert result.rating == "yippe"
+    assert result.functions == ["colorant_opacifying"]
+    assert result.confidence == 0.85
+    assert review_reason(result, 0.8) is None
+
+
+def test_fenced_all_null_enrichment(payload):
+    fields = ("rating", "functions", "quick_facts", "summary", "details")
+    payload.update(dict.fromkeys(fields))
+    payload["confidence"] = 0.0
+    result = parse_enrichment(f"```json\n{json.dumps(payload)}\n```", [])
+    assert result.model_dump() == payload
+    assert review_reason(result, 0.8) == "enrichment_confidence_below_threshold"
 
 
 def test_unknown_fields_are_nullable(payload):
@@ -130,35 +168,73 @@ def queue(monkeypatch, context):
     return state
 
 
-def test_across_ticks(queue, fake_llm, payload):
+@pytest.mark.parametrize("fenced", [False, True])
+def test_across_ticks(queue, fake_llm, payload, fenced):
     queue.rows = [{"ingredient_id": "one"}]
     assert enrich.run()["submitted"] == 1
     assert not queue.applied
     assert enrich.run()["waiting"] == 1
     assert len(fake_llm.submitted) == 1
     fake_llm.statuses["batch_1"] = "ended"
-    fake_llm.results["batch_1"] = {"enrich_one": json.dumps(payload)}
+    text = json.dumps(payload)
+    fake_llm.results["batch_1"] = {"enrich_one": f"```json\n{text}\n```" if fenced else text}
     assert enrich.run()["applied"] == 1
     assert queue.applied == [("one", payload)]
     assert not queue.reviews
 
 
+def test_captured_fenced_enrichment_applies(queue, fake_llm, context, captured_blue_1_lake):
+    context["allowed_functions"] = ["colorant_opacifying"]
+    queue.rows = [{"ingredient_id": "blue_1_lake"}]
+    enrich.run()
+    fake_llm.statuses["batch_1"] = "ended"
+    fake_llm.results["batch_1"] = {"enrich_blue_1_lake": captured_blue_1_lake}
+    assert enrich.run()["applied"] == 1
+    assert queue.applied == [
+        (
+            "blue_1_lake",
+            parse_enrichment(captured_blue_1_lake, context["allowed_functions"]).model_dump(),
+        )
+    ]
+    assert not queue.reviews
+    assert not queue.failed
+
+
 @pytest.mark.parametrize(
-    "response,reason",
-    [("invalid", "invalid_enrichment_result"), ("low", "enrichment_confidence_below_threshold")],
+    "response,detail",
+    [
+        ("invalid", "No JSON object found"),
+        ("fenced_invalid", "rating: Field required (missing)"),
+        ("malformed_json", "Expecting property name enclosed in double quotes"),
+        ("bad_enum", "rating: Input should be"),
+        ("unknown_function", "functions not in catalog: made-up"),
+        ("low", "enrichment_confidence_below_threshold"),
+    ],
 )
-def test_review(queue, fake_llm, payload, response, reason):
+def test_review(queue, fake_llm, payload, response, detail):
     queue.rows = [{"ingredient_id": "one"}]
     enrich.run()
     fake_llm.statuses["batch_1"] = "ended"
-    fake_llm.results["batch_1"] = {
-        "enrich_one": "bad json"
-        if response == "invalid"
-        else json.dumps(payload | {"confidence": 0.2})
+    responses = {
+        "invalid": "bad json",
+        "fenced_invalid": "```json\n{}\n```",
+        "malformed_json": "```json\n{bad json}\n```",
+        "bad_enum": json.dumps(payload | {"rating": "great"}),
+        "unknown_function": json.dumps(payload | {"functions": ["made-up"]}),
+        "low": json.dumps(payload | {"confidence": 0.2}),
     }
+    fake_llm.results["batch_1"] = {"enrich_one": responses[response]}
     assert enrich.run()["review"] == 1
-    assert queue.reviews == [("one", reason)]
+    assert len(queue.reviews) == 1
+    ingredient_id, reason = queue.reviews[0]
+    assert ingredient_id == "one"
+    assert detail in reason
+    if response == "low":
+        assert reason == detail
+    else:
+        assert reason.startswith("invalid_enrichment_result: ")
     assert not queue.applied
+    assert not queue.failed
 
 
 @pytest.mark.parametrize("status", ["failed", "canceled", "expired", "ended"])

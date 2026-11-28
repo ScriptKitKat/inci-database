@@ -11,7 +11,7 @@ from postgrest.exceptions import APIError as DatabaseError
 
 from .. import db
 from ..config import settings
-from ..enrichment import parse_enrichment, review_reason
+from ..enrichment import EnrichmentValidationError, parse_enrichment, review_reason
 from ..llm import batch as llm_batch
 from ..llm.prompts import render
 
@@ -70,7 +70,12 @@ def run() -> dict[str, int]:
                     counters["failed"] += 1
                     continue
                 context = db.fetch_enrichment_context(row["ingredient_id"])
-                result = parse_enrichment(text, context["allowed_functions"])
+                try:
+                    result = parse_enrichment(text, context["allowed_functions"])
+                except EnrichmentValidationError as error:
+                    db.review_enrichment(row, str(error))
+                    counters["review"] += 1
+                    continue
                 reason = review_reason(result, s.enrich_confidence_threshold)
                 if reason:
                     db.review_enrichment(row, reason)
