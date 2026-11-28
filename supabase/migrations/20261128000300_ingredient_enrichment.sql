@@ -4,6 +4,10 @@ CREATE TABLE IF NOT EXISTS public.ingredient_enrichment_queue (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.ingredient_enrichment_queue
+  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'unfilled',
+  ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
 CREATE INDEX IF NOT EXISTS ingredient_enrichment_queue_status_idx
   ON public.ingredient_enrichment_queue (status, created_at);
 
