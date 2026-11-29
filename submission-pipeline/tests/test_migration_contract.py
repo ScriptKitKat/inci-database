@@ -68,7 +68,9 @@ def test_apply_writes_normalized_product_tables():
 
 
 def test_expanded_cosing_functions_preserve_distinct_roles():
-    sql = _latest_function_sql("public.ingredient_functions_are_valid")
+    validator = _latest_function_sql("public.ingredient_functions_are_valid")
+    assert "public.ingredient_function_catalog()" in validator
+    sql = _latest_function_sql("public.ingredient_function_catalog")
     assert "'propellant'" in sql
     assert "'hair_conditioning'" in sql
     assert "'skin_conditioning'" in sql

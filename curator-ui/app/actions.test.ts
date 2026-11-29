@@ -137,3 +137,34 @@ describe("approveProductSourceDomainAction", () => {
     expect(result).toEqual({ ok: true, result: "newbrand.example" });
   });
 });
+
+describe("ingredient review actions", () => {
+  const fields = { rating: null, functions: [], quick_facts: [], summary: "", details: "" };
+  beforeEach(() => { vi.resetAllMocks(); mocks.localRpc.mockResolvedValue({ error: null }); });
+  it.each([
+    ["publish", "publish_ingredient_enrichment_review"],
+    ["retry", "retry_ingredient_enrichment"],
+    ["skip", "skip_ingredient_enrichment"],
+  ] as const)("%s calls its guarded RPC, revalidates and redirects", async (action, rpc) => {
+    const actions = await import("./actions");
+    const auth = await import("@/lib/auth");
+    const { redirect } = await import("next/navigation");
+    if (action === "publish") await actions.publishIngredientReviewAction("one", fields);
+    if (action === "retry") await actions.retryIngredientReviewAction("one");
+    if (action === "skip") await actions.skipIngredientReviewAction("one");
+    expect(auth.requireCuratorSession).toHaveBeenCalled();
+    expect(mocks.localRpc).toHaveBeenCalledWith(rpc, action === "publish" ? {
+      p_ingredient_id: "one", p_rating: null, p_functions: [], p_quick_facts: [], p_summary: "", p_details: "",
+    } : { p_ingredient_id: "one" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/ingredients/one");
+    expect(redirect).toHaveBeenCalledWith("/");
+  });
+  it("returns RPC errors without redirecting", async () => {
+    const { publishIngredientReviewAction } = await import("./actions");
+    const { redirect } = await import("next/navigation");
+    mocks.localRpc.mockResolvedValue({ error: { message: "Incomplete" } });
+    expect(await publishIngredientReviewAction("one", fields)).toEqual({ ok: false, error: "Incomplete" });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+});

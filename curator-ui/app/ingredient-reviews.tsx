@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { triggerLabel } from "@/lib/review";
 import type { IngredientReview } from "@/lib/types";
 
@@ -10,7 +11,7 @@ export function IngredientReviews({ rows }: { rows: IngredientReview[] }) {
       <div className="table-wrap"><table>
         <thead><tr><th>Ingredient</th><th>Reason</th></tr></thead>
         <tbody>{rows.map((row) => (
-          <tr key={row.ingredientId}><td>{row.name}</td><td>{triggerLabel(row.reason)}</td></tr>
+          <tr key={row.ingredientId}><td><Link href={`/ingredients/${row.ingredientId}`}>{row.name}</Link></td><td>{triggerLabel(row.reason)}</td></tr>
         ))}</tbody>
       </table></div>
     </section>

@@ -13,6 +13,8 @@ import {
 import { sourceHostname } from "@/lib/domains";
 import { remoteIngredientClient, serviceClient } from "@/lib/supabase";
 
+import type { IngredientReviewFields } from "@/lib/types";
+
 type Result = {
   ok: boolean;
   error?: string;
@@ -174,4 +176,40 @@ export async function rejectSubmissionAction(id: string, reason: string): Promis
   if (error) return { ok: false, error: error.message };
   revalidatePath("/");
   return { ok: true };
+}
+
+export async function publishIngredientReviewAction(
+  id: string, fields: IngredientReviewFields,
+): Promise<Result> {
+  await requireCuratorSession();
+  const { error } = await serviceClient().rpc("publish_ingredient_enrichment_review", {
+    p_ingredient_id: id,
+    p_rating: fields.rating,
+    p_functions: fields.functions,
+    p_quick_facts: fields.quick_facts,
+    p_summary: fields.summary,
+    p_details: fields.details,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  revalidatePath(`/ingredients/${id}`);
+  redirect("/");
+}
+
+export async function retryIngredientReviewAction(id: string): Promise<Result> {
+  await requireCuratorSession();
+  const { error } = await serviceClient().rpc("retry_ingredient_enrichment", { p_ingredient_id: id });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  revalidatePath(`/ingredients/${id}`);
+  redirect("/");
+}
+
+export async function skipIngredientReviewAction(id: string): Promise<Result> {
+  await requireCuratorSession();
+  const { error } = await serviceClient().rpc("skip_ingredient_enrichment", { p_ingredient_id: id });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/");
+  revalidatePath(`/ingredients/${id}`);
+  redirect("/");
 }

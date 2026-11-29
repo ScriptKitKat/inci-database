@@ -73,3 +73,7 @@ code { font-family:"SFMono-Regular",Consolas,monospace; font-size:.85em; }
 .chips button { font-size:var(--scan); }
 .modal-actions { justify-content:flex-end; margin-top:1.25rem; }
 @media (max-width:760px) { .page-shell{width:min(100% - 1.25rem,1440px);padding-top:1rem}.topbar,.submission-header{align-items:stretch;flex-direction:column}.header-actions{position:static;max-width:none;justify-content:flex-start}.filters{align-items:stretch;flex-direction:column}.meta-grid{grid-template-columns:1fr 1fr}.diff-grid{grid-template-columns:1fr}.login-panel{padding:1.5rem}.login-shell{background:var(--paper)} }
+.ingredient-review { max-width:65rem; }
+.ingredient-review section { margin-top:2rem; }
+.ingredient-review dd { overflow-wrap:anywhere; white-space:pre-wrap; }
+.ingredient-review select[multiple] { min-height:12rem; }

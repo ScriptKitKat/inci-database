@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getIngredientReviewDetail } from "./data";
+
+const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn(), notFound: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth", () => ({ requireCuratorSession: mocks.session }));
+vi.mock("@/lib/supabase", () => ({ serviceClient: mocks.client }));
+vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
+
+const records: Record<string, unknown> = {
+  ingredients: { id: "one", inci_name: "Wax" },
+  ingredient_enrichment_queue: { review_reason: "low", proposal: { rating: "okie" } },
+  ingredient_information: null,
+  ingredient_writeups: null,
+};
+const filters = vi.fn();
+function setup(overrides: Record<string, unknown> = {}, error: unknown = null) {
+  mocks.from.mockImplementation((table: string) => {
+    const query = {
+      select: () => query,
+      eq: (key: string, value: string) => { filters(table, key, value); return query; },
+      maybeSingle: async () => ({ data: table in overrides ? overrides[table] : records[table], error }),
+    };
+    return query;
+  });
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.session.mockResolvedValue({});
+  mocks.client.mockReturnValue({ from: mocks.from, rpc: mocks.rpc });
+  mocks.rpc.mockResolvedValue({ data: ["humectant"], error: null });
+  mocks.notFound.mockImplementation(() => { throw new Error("NOT_FOUND"); });
+  setup();
+});
+describe("getIngredientReviewDetail", () => {
+  it("loads pending reviews and the SQL catalog after authenticating", async () => {
+    expect(await getIngredientReviewDetail("one")).toEqual({
+      ingredient: records.ingredients, reason: "low", proposal: { rating: "okie" },
+      information: null, writeup: null, allowedFunctions: ["humectant"],
+    });
+    expect(mocks.session.mock.invocationCallOrder[0]).toBeLessThan(mocks.client.mock.invocationCallOrder[0]);
+    expect(filters).toHaveBeenCalledWith("ingredient_enrichment_queue", "status", "pending_human");
+    expect(mocks.rpc).toHaveBeenCalledWith("ingredient_function_catalog");
+  });
+  it.each(["ingredients", "ingredient_enrichment_queue"])("returns notFound when %s is missing", async (table) => {
+    setup({ [table]: null });
+    await expect(getIngredientReviewDetail("one")).rejects.toThrow("NOT_FOUND");
+  });
+  it("does not access data if authentication fails", async () => {
+    mocks.session.mockRejectedValue(new Error("unauthorized"));
+    await expect(getIngredientReviewDetail("one")).rejects.toThrow("unauthorized");
+    expect(mocks.client).not.toHaveBeenCalled();
+  });
+  it("surfaces database errors instead of treating them as missing records", async () => {
+    setup({}, new Error("unavailable"));
+    await expect(getIngredientReviewDetail("one")).rejects.toThrow("unavailable");
+  });
+});
