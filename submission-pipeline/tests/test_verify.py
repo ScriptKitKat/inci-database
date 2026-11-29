@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import pytest
+
 from submission_pipeline.models import Hypothesis, TokenJudgment
 from submission_pipeline.stages import verify
 
@@ -557,3 +559,20 @@ def test_two_terminal_batch_failures_enable_sync_product_fallback(fake_db, fake_
     )
     requests = verify._prepare_submission(retried, {"finalized": 0})
     assert [request["custom_id"] for request in requests] == [f"token_{token['id']}"]
+
+
+@pytest.mark.parametrize("text", [None, "", "not json", "[]", "{invalid}", "{} {}"])
+def test_parsers_preserve_invalid_json_fallbacks(text):
+    assert verify.parse_token_judgment(text) == TokenJudgment(
+        "unknown", None, 0.0, "no parseable result"
+    )
+    assert verify.parse_product_finding(text) is None
+
+
+def test_parsers_accept_fenced_json():
+    assert verify.parse_token_judgment(
+        '```json\n{"verdict":"junk","choice_id":null,"confidence":0.99,"reason":"noise"}\n```'
+    ) == TokenJudgment("junk", None, 0.99, "noise")
+    assert verify.parse_product_finding(
+        '```json\n{"found":false,"reason":"No exact page."}\n```'
+    ) == verify.ProductFinding(found=False, reason="No exact page.")

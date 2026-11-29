@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from .llm.json_output import extract_json
 
 ShortText = Annotated[str, Field(min_length=1, max_length=500)]
 
@@ -35,19 +38,29 @@ class IngredientEnrichment(BaseModel):
         return value
 
 
-def parse_enrichment(text: str, allowed_functions: list[str]) -> IngredientEnrichment | None:
+class EnrichmentValidationError(ValueError):
+    def __init__(self, detail: str) -> None:
+        super().__init__(f"invalid_enrichment_result: {detail}")
+
+
+def parse_enrichment(text: str, allowed_functions: list[str]) -> IngredientEnrichment:
     try:
-        result = IngredientEnrichment.model_validate_json(text)
-    except ValidationError:
-        return None
-    if not set(result.functions or []).issubset(allowed_functions):
-        return None
+        result = IngredientEnrichment.model_validate(extract_json(text))
+    except json.JSONDecodeError as error:
+        raise EnrichmentValidationError(str(error)) from error
+    except ValidationError as error:
+        detail = "; ".join(
+            f"{'.'.join(map(str, item['loc']))}: {item['msg']} ({item['type']})"
+            for item in error.errors(include_url=False, include_input=False)
+        )
+        raise EnrichmentValidationError(detail) from error
+    unknown_functions = sorted(set(result.functions or []) - set(allowed_functions))
+    if unknown_functions:
+        raise EnrichmentValidationError(f"functions not in catalog: {', '.join(unknown_functions)}")
     return result
 
 
-def review_reason(result: IngredientEnrichment | None, threshold: float) -> str | None:
-    if result is None:
-        return "invalid_enrichment_result"
+def review_reason(result: IngredientEnrichment, threshold: float) -> str | None:
     if result.confidence < threshold:
         return "enrichment_confidence_below_threshold"
     return None
