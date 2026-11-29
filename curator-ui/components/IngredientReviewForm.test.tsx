@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IngredientReviewForm } from "./IngredientReviewForm";
 import type { IngredientReviewDetail } from "@/lib/types";
@@ -13,7 +13,7 @@ vi.mock("@/app/actions", () => ({
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 const detail: IngredientReviewDetail = {
-  ingredient: { id: "one", inci_name: "Wax" }, reason: "low", allowedFunctions: ["humectant", "emollient"],
+  ingredient: { id: "one", inci_name: "Wax" }, reason: "low", allowedFunctions: ["humectant", "emollient", "colorant_opacifying"],
   proposal: { rating: "wowza", functions: ["emollient"], quick_facts: [], summary: "Proposed", details: null },
   information: { rating: "okie", functions: ["humectant"] },
   writeup: { quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details", editorial_metadata: { status: "draft" } },
@@ -23,7 +23,11 @@ describe("IngredientReviewForm", () => {
   it("prefills each proposal field and falls back to draft values for empty fields", () => {
     render(<IngredientReviewForm detail={detail} />);
     expect(screen.getByLabelText("Rating")).toHaveValue("wowza");
-    expect(screen.getByLabelText("Functions")).toHaveValue(["emollient"]);
+    const functions = within(screen.getByRole("group", { name: "Functions" }));
+    expect(functions.getAllByRole("checkbox").map((checkbox) => (checkbox as HTMLInputElement).value)).toEqual(detail.allowedFunctions);
+    expect(functions.getByRole("checkbox", { name: "humectant" })).not.toBeChecked();
+    expect(functions.getByRole("checkbox", { name: "emollient" })).toBeChecked();
+    expect(functions.getByRole("checkbox", { name: "colorant opacifying" })).not.toBeChecked();
     expect(screen.getByLabelText("Quick facts (one per line)")).toHaveValue("Draft fact");
     expect(screen.getByLabelText("Summary")).toHaveValue("Proposed");
     expect(screen.getByLabelText("Details")).toHaveValue("Draft details");
@@ -31,10 +35,62 @@ describe("IngredientReviewForm", () => {
   it("handles absent and invalid proposals without losing usable draft fields", () => {
     const { rerender } = render(<IngredientReviewForm detail={{ ...detail, proposal: null }} />);
     expect(screen.getByLabelText("Rating")).toHaveValue("okie");
+    expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "emollient" })).not.toBeChecked();
     rerender(<IngredientReviewForm key="invalid" detail={{ ...detail, proposal: { rating: 5, functions: [3, "invented"], quick_facts: {}, summary: " ", details: {} } }} />);
     expect(screen.getByLabelText("Rating")).toHaveValue("okie");
-    expect(screen.getByLabelText("Functions")).toHaveValue(["humectant"]);
+    expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "emollient" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "invented" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Summary")).toHaveValue("Draft summary");
+  });
+  it("ignores invalid proposal functions alongside valid catalog functions", () => {
+    render(<IngredientReviewForm detail={{ ...detail, proposal: { functions: [3, "invented", "emollient"] } }} />);
+    expect(screen.getByRole("checkbox", { name: "humectant" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "emollient" })).toBeChecked();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(detail.allowedFunctions.length);
+    expect(screen.queryByRole("checkbox", { name: "invented" })).not.toBeInTheDocument();
+  });
+  it("associates labels with unique checkbox ids that stay stable on rerender", () => {
+    const { rerender } = render(<><IngredientReviewForm detail={detail} /><IngredientReviewForm detail={detail} /></>);
+    const checkboxes = screen.getAllByRole("checkbox");
+    const ids = checkboxes.map((checkbox) => checkbox.id);
+    expect(new Set(ids).size).toBe(checkboxes.length);
+    for (const checkbox of checkboxes) {
+      expect(checkbox.id).not.toBe("");
+      expect((checkbox as HTMLInputElement).labels?.[0]).toHaveAttribute("for", checkbox.id);
+      expect(checkbox).toHaveProperty("tabIndex", 0);
+    }
+    rerender(<><IngredientReviewForm detail={detail} /><IngredientReviewForm detail={detail} /></>);
+    expect(screen.getAllByRole("checkbox").map((checkbox) => checkbox.id)).toEqual(ids);
+  });
+  it("publishes catalog slugs after checking and unchecking functions", async () => {
+    actions.publish.mockResolvedValue({ ok: true });
+    render(<IngredientReviewForm detail={detail} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "humectant" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "emollient" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "colorant opacifying" }));
+    expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "emollient" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "colorant opacifying" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", {
+      rating: "wowza", functions: ["humectant", "colorant_opacifying"], quick_facts: ["Draft fact"], summary: "Proposed", details: "Draft details",
+    }));
+  });
+  it("publishes a complete writeup with a blank optional rating", async () => {
+    actions.publish.mockResolvedValue({ ok: true });
+    render(<IngredientReviewForm detail={{ ...detail, proposal: null, information: { rating: null, functions: ["humectant"] } }} />);
+    expect(screen.getByLabelText("Rating")).toHaveValue("");
+    expect(screen.getByLabelText("Rating")).not.toBeRequired();
+    expect(screen.getByText(/Publishing requires functions, quick facts, summary, and details\. Rating is optional\./)).toBeInTheDocument();
+    expect(screen.queryByText(/all five fields/)).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Keep current rating or leave unrated" })).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", {
+      rating: null, functions: ["humectant"], quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details",
+    }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
   it("sends empty fields as empty overrides and renders RPC errors", async () => {
     actions.publish.mockResolvedValue({ ok: false, error: "Incomplete writeup" });
@@ -43,9 +99,7 @@ describe("IngredientReviewForm", () => {
     for (const label of ["Quick facts (one per line)", "Summary", "Details"]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value: " " } });
     }
-    const functions = screen.getByLabelText("Functions") as HTMLSelectElement;
-    for (const option of functions.options) option.selected = false;
-    fireEvent.change(functions);
+    for (const checkbox of screen.getAllByRole("checkbox", { checked: true })) fireEvent.click(checkbox);
     fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
     await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", {
       rating: null, functions: [], quick_facts: [], summary: "", details: "",

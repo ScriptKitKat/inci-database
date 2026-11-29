@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { publishIngredientReviewAction, retryIngredientReviewAction, skipIngredientReviewAction } from "@/app/actions";
 import type { IngredientReviewDetail, IngredientReviewFields } from "@/lib/types";
 
 export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetail }) {
+  const functionsId = useId();
   const proposal = detail.proposal;
   const proposedRating = proposal?.rating;
   const validRating = proposedRating === "ew_ew" || proposedRating === "okie" || proposedRating === "yippe" || proposedRating === "wowza";
@@ -45,15 +46,22 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
   }
   return <form className="form-stack" onSubmit={(event) => { event.preventDefault(); publish(); }}>
     <h2>Curator edits</h2>
-    <p>Empty fields keep existing draft values. Publishing requires all five fields to be complete.</p>
+    <p>Empty fields keep existing draft values. Publishing requires functions, quick facts, summary, and details. Rating is optional.</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
     <label>Rating<select value={rating} onChange={(event) => setRating(event.target.value as typeof rating)}>
-      <option value="">Keep existing rating</option>
+      <option value="">Keep current rating or leave unrated</option>
       {(["ew_ew", "okie", "yippe", "wowza"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
     </select></label>
-    <label>Functions<select multiple value={functions} onChange={(event) => setFunctions(Array.from(event.target.selectedOptions, (option) => option.value))}>
-      {detail.allowedFunctions.map((value) => <option key={value} value={value}>{value}</option>)}
-    </select></label>
+    <fieldset className="function-options">
+      <legend>Functions</legend>
+      <div className="function-grid">
+        {detail.allowedFunctions.map((value) => <label key={value} htmlFor={`${functionsId}-${value}`}>
+          <input id={`${functionsId}-${value}`} type="checkbox" value={value} checked={functions.includes(value)}
+            onChange={(event) => setFunctions((current) => event.target.checked ? [...current, value] : current.filter((selected) => selected !== value))} />
+          {value.replaceAll("_", " ")}
+        </label>)}
+      </div>
+    </fieldset>
     <label>Quick facts (one per line)<textarea value={facts} onChange={(event) => setFacts(event.target.value)} /></label>
     <label>Summary<textarea maxLength={2000} value={summary} onChange={(event) => setSummary(event.target.value)} /></label>
     <label>Details<textarea maxLength={10000} value={details} onChange={(event) => setDetails(event.target.value)} /></label>
