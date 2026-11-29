@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getIngredientReviewDetail } from "./data";
 
@@ -14,10 +15,11 @@ const records: Record<string, unknown> = {
   ingredient_writeups: null,
 };
 const filters = vi.fn();
+const selections = vi.fn();
 function setup(overrides: Record<string, unknown> = {}, error: unknown = null) {
   mocks.from.mockImplementation((table: string) => {
     const query = {
-      select: () => query,
+      select: (columns: string) => { selections(table, columns); return query; },
       eq: (key: string, value: string) => { filters(table, key, value); return query; },
       maybeSingle: async () => ({ data: table in overrides ? overrides[table] : records[table], error }),
     };
@@ -46,6 +48,16 @@ describe("getIngredientReviewDetail", () => {
     setup({ [table]: null });
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("NOT_FOUND");
   });
+  it("loads ingredient information using the available database columns", async () => {
+    const information = {
+      rating: "okie", functions: ["humectant"], cosing_information: { description: "Wax" },
+    };
+    setup({ ingredient_information: information });
+    const detail = await getIngredientReviewDetail("one");
+    expect(selections).toHaveBeenCalledWith("ingredient_information", "*");
+    expect(detail.information).toEqual(information);
+    expect(filters).toHaveBeenCalledWith("ingredient_information", "ingredient_id", "one");
+  });
   it("does not access data if authentication fails", async () => {
     mocks.session.mockRejectedValue(new Error("unauthorized"));
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("unauthorized");
@@ -55,4 +67,12 @@ describe("getIngredientReviewDetail", () => {
     setup({}, new Error("unavailable"));
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("unavailable");
   });
+});
+
+describe("ingredient review schema", () => {
+  it.each(["app/ingredients/[id]/page.tsx", "lib/types.ts", "lib/data.ts"])(
+    "%s does not reference the retired information column", (file) => {
+      expect(readFileSync(file, "utf8")).not.toContain("additional_information");
+    },
+  );
 });
