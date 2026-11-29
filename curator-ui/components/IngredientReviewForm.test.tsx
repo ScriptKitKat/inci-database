@@ -36,6 +36,20 @@ describe("IngredientReviewForm", () => {
     expect(screen.getByLabelText("Functions")).toHaveValue(["humectant"]);
     expect(screen.getByLabelText("Summary")).toHaveValue("Draft summary");
   });
+  it("publishes a complete writeup with a blank optional rating", async () => {
+    actions.publish.mockResolvedValue({ ok: true });
+    render(<IngredientReviewForm detail={{ ...detail, proposal: null, information: { rating: null, functions: ["humectant"] } }} />);
+    expect(screen.getByLabelText("Rating")).toHaveValue("");
+    expect(screen.getByLabelText("Rating")).not.toBeRequired();
+    expect(screen.getByText(/Publishing requires functions, quick facts, summary, and details\. Rating is optional\./)).toBeInTheDocument();
+    expect(screen.queryByText(/all five fields/)).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Keep current rating or leave unrated" })).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", {
+      rating: null, functions: ["humectant"], quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details",
+    }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
   it("sends empty fields as empty overrides and renders RPC errors", async () => {
     actions.publish.mockResolvedValue({ ok: false, error: "Incomplete writeup" });
     render(<IngredientReviewForm detail={detail} />);

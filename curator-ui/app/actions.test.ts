@@ -139,7 +139,7 @@ describe("approveProductSourceDomainAction", () => {
 });
 
 describe("ingredient review actions", () => {
-  const fields = { rating: null, functions: [], quick_facts: [], summary: "", details: "" };
+  const fields = { rating: null, functions: ["humectant"], quick_facts: ["Retains moisture"], summary: "A humectant.", details: "Helps retain water." };
   beforeEach(() => { vi.resetAllMocks(); mocks.localRpc.mockResolvedValue({ error: null }); });
   it.each([
     ["publish", "publish_ingredient_enrichment_review"],
@@ -154,7 +154,7 @@ describe("ingredient review actions", () => {
     if (action === "skip") await actions.skipIngredientReviewAction("one");
     expect(auth.requireCuratorSession).toHaveBeenCalled();
     expect(mocks.localRpc).toHaveBeenCalledWith(rpc, action === "publish" ? {
-      p_ingredient_id: "one", p_rating: null, p_functions: [], p_quick_facts: [], p_summary: "", p_details: "",
+      p_ingredient_id: "one", p_rating: null, p_functions: fields.functions, p_quick_facts: fields.quick_facts, p_summary: fields.summary, p_details: fields.details,
     } : { p_ingredient_id: "one" });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/ingredients/one");

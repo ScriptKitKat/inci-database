@@ -45,10 +45,10 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
   }
   return <form className="form-stack" onSubmit={(event) => { event.preventDefault(); publish(); }}>
     <h2>Curator edits</h2>
-    <p>Empty fields keep existing draft values. Publishing requires all five fields to be complete.</p>
+    <p>Empty fields keep existing draft values. Publishing requires functions, quick facts, summary, and details. Rating is optional.</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
     <label>Rating<select value={rating} onChange={(event) => setRating(event.target.value as typeof rating)}>
-      <option value="">Keep existing rating</option>
+      <option value="">Keep current rating or leave unrated</option>
       {(["ew_ew", "okie", "yippe", "wowza"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
     </select></label>
     <label>Functions<select multiple value={functions} onChange={(event) => setFunctions(Array.from(event.target.selectedOptions, (option) => option.value))}>

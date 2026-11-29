@@ -17,7 +17,7 @@ SELECT ok((SELECT claim_id IS NULL AND locked_at IS NULL AND anthropic_batch_id 
 SELECT throws_ok($$UPDATE ingredient_enrichment_queue SET proposal = '[]'$$,
  '23514', NULL, 'proposal must be an object');
 SELECT throws_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', 'wowza')$$,
- 'P0001', 'Cannot publish: rating, functions, quick facts, summary, and details are required', 'incomplete publish refused');
+ 'P0001', 'Cannot publish: functions, quick facts, summary, and details are required', 'incomplete publish refused');
 SELECT ok((SELECT rating IS NULL FROM ingredient_information WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'incomplete publish rolls back fields');
 SELECT is((SELECT status FROM ingredient_enrichment_queue), 'pending_human', 'failed publish remains reviewable');
 SELECT throws_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', p_functions => ARRAY['invented'])$$,
@@ -32,6 +32,16 @@ SELECT throws_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-00
  'P0001', 'invalid ingredient review fields', 'long summary refused');
 SELECT throws_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', p_details => repeat('a',10001))$$,
  'P0001', 'invalid ingredient review fields', 'long details refused');
+SELECT lives_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', NULL,
+ ARRAY['humectant'], ARRAY['Retains moisture'], 'A humectant.', 'Helps retain water.')$$, 'complete review publishes without a rating');
+SELECT ok((SELECT rating IS NULL AND functions = ARRAY['humectant'] FROM ingredient_information
+ WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'unrated publish leaves rating NULL and writes functions');
+SELECT ok((SELECT quick_facts = ARRAY['Retains moisture'] AND summary = 'A humectant.' AND details = 'Helps retain water.'
+ AND editorial_metadata->>'status' = 'published' FROM ingredient_writeups
+ WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'unrated publish writes complete published writeup');
+SELECT ok((SELECT status = 'ingredient_description_filled' AND review_reason IS NULL AND claim_id IS NULL
+ AND locked_at IS NULL AND anthropic_batch_id IS NULL AND attempt_count = 2 FROM ingredient_enrichment_queue), 'unrated publish completes queue without incrementing attempts');
+UPDATE ingredient_enrichment_queue SET status = 'pending_human';
 SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', 'yippe',
  ARRAY['humectant'], ARRAY['Retains moisture'], 'A humectant.', 'Helps retain water.');
 SELECT is((SELECT rating::text FROM ingredient_information WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'yippe', 'publish writes rating');
