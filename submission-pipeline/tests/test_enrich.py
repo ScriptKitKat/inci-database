@@ -163,7 +163,10 @@ def queue(monkeypatch, context):
     monkeypatch.setattr(db, "fetch_enrichment_context", lambda _: context)
     monkeypatch.setattr(db, "attach_enrichment_batch", attach)
     monkeypatch.setattr(db, "apply_enrichment", lambda r, p: finish(r, p, state.applied))
-    monkeypatch.setattr(db, "review_enrichment", lambda r, p: finish(r, p, state.reviews))
+    monkeypatch.setattr(
+        db, "review_enrichment",
+        lambda r, p, proposal=None: finish(r, (p, proposal), state.reviews),
+    )
     monkeypatch.setattr(db, "fail_enrichment", lambda r, p: finish(r, p, state.failed))
     return state
 
@@ -226,13 +229,15 @@ def test_review(queue, fake_llm, payload, response, detail):
     fake_llm.results["batch_1"] = {"enrich_one": responses[response]}
     assert enrich.run()["review"] == 1
     assert len(queue.reviews) == 1
-    ingredient_id, reason = queue.reviews[0]
+    ingredient_id, (reason, proposal) = queue.reviews[0]
     assert ingredient_id == "one"
     assert detail in reason
     if response == "low":
         assert reason == detail
+        assert proposal == payload | {"confidence": 0.2}
     else:
         assert reason.startswith("invalid_enrichment_result: ")
+        assert proposal is None
     assert not queue.applied
     assert not queue.failed
 
@@ -294,3 +299,20 @@ def test_cli_wiring(monkeypatch):
     assert result.exit_code == 0
     assert "enrich: {'submitted': 2}" in result.stdout
     assert "enrich" in CliRunner().invoke(cli.app, ["run", "--help"]).stdout
+
+
+@pytest.mark.parametrize("with_proposal", [False, True])
+def test_review_rpc_proposal(monkeypatch, payload, with_proposal):
+    calls = []
+
+    def rpc(name, arguments):
+        calls.append((name, arguments))
+        return SimpleNamespace(execute=lambda: None)
+
+    monkeypatch.setattr(db, "client", lambda: SimpleNamespace(rpc=rpc))
+    row = {"ingredient_id": "one", "claim_id": "claim"}
+    db.review_enrichment(row, "review", payload if with_proposal else None)
+    expected = {"p_ingredient_id": "one", "p_claim_id": "claim", "p_reason": "review"}
+    if with_proposal:
+        expected["p_proposal"] = payload
+    assert calls == [("review_ingredient_enrichment", expected)]

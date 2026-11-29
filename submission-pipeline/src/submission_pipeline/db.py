@@ -447,10 +447,13 @@ def fail_enrichment(row: dict[str, Any], reason: str) -> None:
     }).execute()
 
 
-def review_enrichment(row: dict[str, Any], reason: str) -> None:
+def review_enrichment(
+    row: dict[str, Any], reason: str, proposal: dict[str, Any] | None = None
+) -> None:
     client().rpc("review_ingredient_enrichment", {
         "p_ingredient_id": row["ingredient_id"], "p_claim_id": row["claim_id"],
         "p_reason": reason,
+        **({"p_proposal": proposal} if proposal is not None else {}),
     }).execute()
 
 

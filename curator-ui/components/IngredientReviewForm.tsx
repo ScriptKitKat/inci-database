@@ -1,0 +1,66 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { publishIngredientReviewAction, retryIngredientReviewAction, skipIngredientReviewAction } from "@/app/actions";
+import type { IngredientReviewDetail, IngredientReviewFields } from "@/lib/types";
+
+export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetail }) {
+  const proposal = detail.proposal;
+  const proposedRating = proposal?.rating;
+  const validRating = proposedRating === "ew_ew" || proposedRating === "okie" || proposedRating === "yippe" || proposedRating === "wowza";
+  const proposedFunctions = Array.isArray(proposal?.functions)
+    ? proposal.functions.filter((value): value is string => typeof value === "string" && detail.allowedFunctions.includes(value)) : [];
+  const proposedFacts = Array.isArray(proposal?.quick_facts)
+    ? proposal.quick_facts.filter((value): value is string => typeof value === "string" && Boolean(value.trim())) : [];
+  const proposedSummary = typeof proposal?.summary === "string" ? proposal.summary.trim() : "";
+  const proposedDetails = typeof proposal?.details === "string" ? proposal.details.trim() : "";
+  const [rating, setRating] = useState((validRating ? proposedRating : null) || detail.information?.rating || "");
+  const [functions, setFunctions] = useState(proposedFunctions.length ? [...new Set(proposedFunctions)] : detail.information?.functions || []);
+  const [facts, setFacts] = useState((proposedFacts.length ? [...new Set(proposedFacts)] : detail.writeup?.quick_facts || []).join("\n"));
+  const [summary, setSummary] = useState(proposedSummary ? proposedSummary : detail.writeup?.summary || "");
+  const [details, setDetails] = useState(proposedDetails ? proposedDetails : detail.writeup?.details || "");
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  function run(action: () => Promise<{ ok: boolean; error?: string }>) {
+    setError(undefined);
+    startTransition(async () => {
+      const result = await action();
+      if (!result.ok) setError(result.error || "Could not update ingredient review.");
+    });
+  }
+  function publish() {
+    const quickFacts = facts.trim() ? facts.split("\n").map((fact) => fact.trim()) : [];
+    if (quickFacts.length > 10 || quickFacts.some((fact) => !fact || fact.length > 500)
+      || new Set(quickFacts).size !== quickFacts.length) {
+      setError("Enter up to 10 unique, nonblank quick facts, each at most 500 characters.");
+      return;
+    }
+    run(() => publishIngredientReviewAction(detail.ingredient.id, {
+      rating: rating as IngredientReviewFields["rating"] || null,
+      functions,
+      quick_facts: quickFacts,
+      summary: summary.trim(),
+      details: details.trim(),
+    }));
+  }
+  return <form className="form-stack" onSubmit={(event) => { event.preventDefault(); publish(); }}>
+    <h2>Curator edits</h2>
+    <p>Empty fields keep existing draft values. Publishing requires all five fields to be complete.</p>
+    {error && <p role="alert" className="error-banner">{error}</p>}
+    <label>Rating<select value={rating} onChange={(event) => setRating(event.target.value as typeof rating)}>
+      <option value="">Keep existing rating</option>
+      {(["ew_ew", "okie", "yippe", "wowza"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
+    </select></label>
+    <label>Functions<select multiple value={functions} onChange={(event) => setFunctions(Array.from(event.target.selectedOptions, (option) => option.value))}>
+      {detail.allowedFunctions.map((value) => <option key={value} value={value}>{value}</option>)}
+    </select></label>
+    <label>Quick facts (one per line)<textarea value={facts} onChange={(event) => setFacts(event.target.value)} /></label>
+    <label>Summary<textarea maxLength={2000} value={summary} onChange={(event) => setSummary(event.target.value)} /></label>
+    <label>Details<textarea maxLength={10000} value={details} onChange={(event) => setDetails(event.target.value)} /></label>
+    <div className="modal-actions">
+      <button type="button" className="text-button" disabled={pending} onClick={() => run(() => retryIngredientReviewAction(detail.ingredient.id))}>Send back for retry</button>
+      <button type="button" className="danger" disabled={pending} onClick={() => run(() => skipIngredientReviewAction(detail.ingredient.id))}>Dismiss</button>
+      <button type="submit" className="primary" disabled={pending}>Approve &amp; publish</button>
+    </div>
+  </form>;
+}

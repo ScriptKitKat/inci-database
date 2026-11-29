@@ -105,7 +105,7 @@ SELECT is((SELECT editorial_metadata FROM ingredient_writeups WHERE ingredient_i
 SELECT is((ingredient_enrichment_context('40000000-0000-0000-0000-000000000002')
   ->'information'->'additional_information'), '{"preserve":true}'::jsonb, 'existing evidence preserved');
 SELECT is((ingredient_enrichment_context('40000000-0000-0000-0000-000000000002')
-  ->'allowed_functions'), '["emollient","humectant"]'::jsonb, 'vocabulary comes from existing catalog');
+  ->'allowed_functions'), to_jsonb(ingredient_function_catalog()), 'vocabulary comes from official catalog');
 
 SELECT is(apply_ingredient_enrichment('40000000-0000-0000-0000-000000000003',
   '41000000-0000-0000-0000-000000000003', (SELECT value || '{"summary":null,"details":null,"quick_facts":null}'

@@ -8,7 +8,7 @@ describe("IngredientReviews", () => {
       ingredientId: "one", name: "Glycerin", reason: "enrichment_confidence_below_threshold",
     }]} />);
     expect(screen.getByText("Ingredients needing review (1)")).toBeTruthy();
-    expect(screen.getByText("Glycerin")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Glycerin" }).getAttribute("href")).toBe("/ingredients/one");
     expect(screen.getByText("enrichment confidence below threshold")).toBeTruthy();
   });
   it("does not render an empty queue", () => {

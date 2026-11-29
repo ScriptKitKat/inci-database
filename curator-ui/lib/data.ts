@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireCuratorSession } from "@/lib/auth";
 import { domainMatches, sourceHostname } from "@/lib/domains";
 import { serviceClient } from "@/lib/supabase";
-import type { DetailData, SubmissionToken } from "@/lib/types";
+import type { DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
 
 export async function getQueue() {
   await requireCuratorSession();
@@ -111,4 +111,28 @@ export async function getIngredientReviewQueue() {
     name: (row.ingredients as unknown as { inci_name: string } | null)?.inci_name || "Unknown ingredient",
     reason: row.review_reason as string | null,
   }));
+}
+
+export async function getIngredientReviewDetail(id: string): Promise<IngredientReviewDetail> {
+  await requireCuratorSession();
+  const db = serviceClient();
+  const [ingredient, queue, information, writeup, catalog] = await Promise.all([
+    db.from("ingredients").select("id, inci_name").eq("id", id).maybeSingle(),
+    db.from("ingredient_enrichment_queue").select("review_reason, proposal").eq("ingredient_id", id).eq("status", "pending_human").maybeSingle(),
+    db.from("ingredient_information").select("rating, functions, cosing_information, additional_information").eq("ingredient_id", id).maybeSingle(),
+    db.from("ingredient_writeups").select("quick_facts, summary, details, editorial_metadata").eq("ingredient_id", id).maybeSingle(),
+    db.rpc("ingredient_function_catalog"),
+  ]);
+  for (const result of [ingredient, queue, information, writeup, catalog]) {
+    if (result.error) throw result.error;
+  }
+  if (!ingredient.data || !queue.data) notFound();
+  return {
+    ingredient: ingredient.data,
+    reason: queue.data.review_reason,
+    proposal: queue.data.proposal,
+    information: information.data,
+    writeup: writeup.data,
+    allowedFunctions: catalog.data,
+  };
 }

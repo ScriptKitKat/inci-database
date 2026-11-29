@@ -78,7 +78,7 @@ def run() -> dict[str, int]:
                     continue
                 reason = review_reason(result, s.enrich_confidence_threshold)
                 if reason:
-                    db.review_enrichment(row, reason)
+                    db.review_enrichment(row, reason, result.model_dump())
                     counters["review"] += 1
                 else:
                     status = db.apply_enrichment(row, result.model_dump())

@@ -44,3 +44,25 @@ export type IngredientReview = {
   name: string;
   reason: string | null;
 };
+
+export type IngredientReviewFields = {
+  rating: "ew_ew" | "okie" | "yippe" | "wowza" | null;
+  functions: string[] | null;
+  quick_facts: string[] | null;
+  summary: string | null;
+  details: string | null;
+};
+
+export type IngredientReviewDetail = {
+  ingredient: { id: string; inci_name: string };
+  reason: string | null;
+  proposal: Record<string, unknown> | null;
+  information: (Pick<IngredientReviewFields, "rating" | "functions"> & {
+    cosing_information?: Record<string, unknown>;
+    additional_information?: Record<string, unknown>;
+  }) | null;
+  writeup: (Omit<IngredientReviewFields, "rating" | "functions"> & {
+    editorial_metadata: Record<string, unknown>;
+  }) | null;
+  allowedFunctions: string[];
+};
