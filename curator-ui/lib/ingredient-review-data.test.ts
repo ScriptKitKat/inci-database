@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getIngredientReviewDetail } from "./data";
 
@@ -47,13 +48,9 @@ describe("getIngredientReviewDetail", () => {
     setup({ [table]: null });
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("NOT_FOUND");
   });
-  it.each([
-    {},
-    { additional_information: { description: "Additional context" } },
-  ])("loads available ingredient information without requiring optional columns: %j", async (optionalFields) => {
+  it("loads ingredient information using the available database columns", async () => {
     const information = {
       rating: "okie", functions: ["humectant"], cosing_information: { description: "Wax" },
-      ...optionalFields,
     };
     setup({ ingredient_information: information });
     const detail = await getIngredientReviewDetail("one");
@@ -70,4 +67,12 @@ describe("getIngredientReviewDetail", () => {
     setup({}, new Error("unavailable"));
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("unavailable");
   });
+});
+
+describe("ingredient review schema", () => {
+  it.each(["app/ingredients/[id]/page.tsx", "lib/types.ts", "lib/data.ts"])(
+    "%s does not reference the retired information column", (file) => {
+      expect(readFileSync(file, "utf8")).not.toContain("additional_information");
+    },
+  );
 });

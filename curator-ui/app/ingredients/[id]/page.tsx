@@ -31,8 +31,6 @@ export default async function IngredientPage({ params }: { params: Promise<{ id:
       {detail.information ? <dl className="meta-grid">
         <div><dt>CosIng</dt><dd>{Object.keys(detail.information.cosing_information || {}).length
           ? JSON.stringify(detail.information.cosing_information) : "No CosIng information available."}</dd></div>
-        <div><dt>Additional information</dt><dd>{Object.keys(detail.information.additional_information || {}).length
-          ? JSON.stringify(detail.information.additional_information) : "No additional information available."}</dd></div>
       </dl> : <p>No ingredient information or CosIng context available.</p>}
     </section>
     <section><h2>Model proposal</h2>

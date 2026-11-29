@@ -33,19 +33,5 @@ describe("IngredientPage", () => {
     }
     expect(screen.getByText('{"invalid":true}')).toBeTruthy();
     expect(screen.getByText('{"description":"Pigment"}')).toBeTruthy();
-    expect(screen.getByText("No additional information available.")).toBeTruthy();
-  });
-  it("shows additional information when the database provides it", async () => {
-    vi.mocked(getIngredientReviewDetail).mockResolvedValue({
-      ingredient: { id: "one", inci_name: "Wax" }, reason: null,
-      information: {
-        rating: null, functions: null,
-        additional_information: { description: "Additional context" },
-      },
-      proposal: null, writeup: null, allowedFunctions: [],
-    });
-    render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
-    expect(screen.getByText('{"description":"Additional context"}')).toBeTruthy();
-    expect(screen.queryByText("No additional information available.")).toBeNull();
   });
 });

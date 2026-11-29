@@ -59,7 +59,6 @@ export type IngredientReviewDetail = {
   proposal: Record<string, unknown> | null;
   information: (Pick<IngredientReviewFields, "rating" | "functions"> & {
     cosing_information?: Record<string, unknown>;
-    additional_information?: Record<string, unknown>;
   }) | null;
   writeup: (Omit<IngredientReviewFields, "rating" | "functions"> & {
     editorial_metadata: Record<string, unknown>;

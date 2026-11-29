@@ -2,6 +2,8 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 SELECT no_plan();
+SELECT hasnt_column('public', 'ingredient_information', 'additional_information',
+  'ingredient information matches hosted schema without retired column');
 
 DELETE FROM ingredient_enrichment_queue;
 INSERT INTO ingredients (id, inci_name, slug) VALUES
@@ -10,7 +12,7 @@ INSERT INTO ingredients (id, inci_name, slug) VALUES
   ('40000000-0000-0000-0000-000000000003', 'Enrichment Partial', 'enrichment-partial'),
   ('40000000-0000-0000-0000-000000000004', 'Enrichment Exhausted', 'enrichment-exhausted');
 UPDATE ingredient_information SET rating = 'wowza', functions = ARRAY['humectant','emollient'],
-  cosing_information = '{"description":"Curated evidence"}', additional_information = '{"preserve":true}'
+  cosing_information = '{"description":"Curated evidence"}'
 WHERE ingredient_id = '40000000-0000-0000-0000-000000000002';
 INSERT INTO ingredient_writeups (ingredient_id, quick_facts, summary, details, editorial_metadata)
 VALUES ('40000000-0000-0000-0000-000000000002', ARRAY['Curated fact'],
@@ -103,7 +105,7 @@ SELECT is((SELECT editorial_metadata FROM ingredient_writeups WHERE ingredient_i
   '40000000-0000-0000-0000-000000000002'), '{"status":"published","language":"en"}'::jsonb,
   'existing editorial metadata preserved');
 SELECT is((ingredient_enrichment_context('40000000-0000-0000-0000-000000000002')
-  ->'information'->'additional_information'), '{"preserve":true}'::jsonb, 'existing evidence preserved');
+  ->'information'->'cosing_information'), '{"description":"Curated evidence"}'::jsonb, 'existing evidence preserved');
 SELECT is((ingredient_enrichment_context('40000000-0000-0000-0000-000000000002')
   ->'allowed_functions'), to_jsonb(ingredient_function_catalog()), 'vocabulary comes from official catalog');
 
