@@ -14,10 +14,11 @@ const records: Record<string, unknown> = {
   ingredient_writeups: null,
 };
 const filters = vi.fn();
+const selections = vi.fn();
 function setup(overrides: Record<string, unknown> = {}, error: unknown = null) {
   mocks.from.mockImplementation((table: string) => {
     const query = {
-      select: () => query,
+      select: (columns: string) => { selections(table, columns); return query; },
       eq: (key: string, value: string) => { filters(table, key, value); return query; },
       maybeSingle: async () => ({ data: table in overrides ? overrides[table] : records[table], error }),
     };
@@ -45,6 +46,20 @@ describe("getIngredientReviewDetail", () => {
   it.each(["ingredients", "ingredient_enrichment_queue"])("returns notFound when %s is missing", async (table) => {
     setup({ [table]: null });
     await expect(getIngredientReviewDetail("one")).rejects.toThrow("NOT_FOUND");
+  });
+  it.each([
+    {},
+    { additional_information: { description: "Additional context" } },
+  ])("loads available ingredient information without requiring optional columns: %j", async (optionalFields) => {
+    const information = {
+      rating: "okie", functions: ["humectant"], cosing_information: { description: "Wax" },
+      ...optionalFields,
+    };
+    setup({ ingredient_information: information });
+    const detail = await getIngredientReviewDetail("one");
+    expect(selections).toHaveBeenCalledWith("ingredient_information", "*");
+    expect(detail.information).toEqual(information);
+    expect(filters).toHaveBeenCalledWith("ingredient_information", "ingredient_id", "one");
   });
   it("does not access data if authentication fails", async () => {
     mocks.session.mockRejectedValue(new Error("unauthorized"));

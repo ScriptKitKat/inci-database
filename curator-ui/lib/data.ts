@@ -119,7 +119,7 @@ export async function getIngredientReviewDetail(id: string): Promise<IngredientR
   const [ingredient, queue, information, writeup, catalog] = await Promise.all([
     db.from("ingredients").select("id, inci_name").eq("id", id).maybeSingle(),
     db.from("ingredient_enrichment_queue").select("review_reason, proposal").eq("ingredient_id", id).eq("status", "pending_human").maybeSingle(),
-    db.from("ingredient_information").select("rating, functions, cosing_information, additional_information").eq("ingredient_id", id).maybeSingle(),
+    db.from("ingredient_information").select("*").eq("ingredient_id", id).maybeSingle(),
     db.from("ingredient_writeups").select("quick_facts, summary, details, editorial_metadata").eq("ingredient_id", id).maybeSingle(),
     db.rpc("ingredient_function_catalog"),
   ]);
