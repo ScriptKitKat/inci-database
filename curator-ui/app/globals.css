@@ -81,5 +81,12 @@ code { font-family:"SFMono-Regular",Consolas,monospace; font-size:.85em; }
 .function-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.75rem 1rem; }
 .function-grid label { display:flex; align-items:center; gap:.5rem; overflow-wrap:anywhere; }
 .function-grid input { width:auto; min-width:0; margin:0; padding:0; flex-shrink:0; accent-color:var(--accent); }
+
+.recent-product-actions fieldset { border:1px solid var(--line); padding:1rem; margin:1rem 0; display:grid; gap:1rem; min-width:0; }
+.recent-product-actions li { padding:.5rem 0; }
+.recent-product-actions li button { margin:.25rem; }
+.recent-product-actions li span { display:inline-block; min-width:10rem; }
+.recent-product-actions .confirm-hide { display:flex; align-items:center; }
+.recent-product-actions input[type="checkbox"] { min-width:0; width:1.1rem; height:1.1rem; }
 .add-function { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.75rem; margin-top:1rem; }
 .add-function label { flex:1; min-width:min(100%,14rem); }

@@ -1,3 +1,5 @@
+import type { ProductSource } from "./product-source";
+
 type Evidence = {
   source: string;
   found: boolean;
@@ -64,4 +66,28 @@ export type IngredientReviewDetail = {
     editorial_metadata: Record<string, unknown>;
   }) | null;
   allowedFunctions: string[];
+};
+
+export type RecentlyAddedProduct = {
+  published: boolean;
+  id: string;
+  name: string;
+  brand: string;
+  addedAt: string;
+  ingredientCount: number;
+  source: ProductSource;
+  submissionId: string | null;
+};
+
+export type RecentlyAddedProductDetail = RecentlyAddedProduct & {
+  shortDescription: string | null;
+  rawIngredientText: string | null;
+  ingredients: {
+    ingredientId: string;
+    id: string;
+    position: number;
+    name: string;
+    rating: string | null;
+    functions: string[] | null;
+  }[];
 };

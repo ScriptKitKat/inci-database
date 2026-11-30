@@ -59,6 +59,27 @@ function detail(position = 1): DetailData {
 }
 
 describe("ReviewWorkbench token controls", () => {
+  it.each(["approved", "duplicate", "rejected", "processing"])("makes %s submissions read-only", (status) => {
+    const initial = detail();
+    initial.submission.status = status;
+    initial.submission.verification = { verdict: "untrusted_source", source_url: "https://brand.example/product" };
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.useFakeTimers();
+    try {
+      render(<ReviewWorkbench initial={initial}><div>Submission context</div></ReviewWorkbench>);
+      expect(screen.getByText("Submission context")).toBeInTheDocument();
+      expect(screen.getByText("Directions")).toBeInTheDocument();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      vi.advanceTimersByTime(10_000);
+      expect(fetch).not.toHaveBeenCalled();
+      for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("adds the verified website to the brand allowlist without approving the product", async () => {
     const initial = detail();
     initial.submission.verification = {

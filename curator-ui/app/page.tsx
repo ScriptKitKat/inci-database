@@ -1,3 +1,4 @@
+import { CuratorNav } from "@/components/CuratorNav";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { requireCuratorSession } from "@/lib/auth";
@@ -29,6 +30,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         <div><p className="eyebrow">INCI database</p><h1>Review queue</h1></div>
         <div className="reviewer"><span>{session.displayName}</span><form action={logoutAction}><button className="text-button">Log out</button></form></div>
       </header>
+      <CuratorNav />
       <form className="filters">
         <label>Trigger<select name="trigger" defaultValue={filters.trigger || ""}><option value="">All triggers</option>{triggers.map((trigger) => <option key={trigger} value={trigger}>{triggerLabel(trigger)}</option>)}</select></label>
         <label>Age<select name="age" defaultValue={filters.age || "all"}><option value="all">Any age</option><option value="24h">Older than 24 hours</option></select></label>
