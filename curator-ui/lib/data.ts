@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { requireCuratorSession } from "@/lib/auth";
 import { domainMatches, sourceHostname } from "@/lib/domains";
 import { serviceClient } from "@/lib/supabase";
-import type { DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
+import { classifyProductSource, productPage, type ProductSource } from "@/lib/product-source";
+import type { RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
 
 export async function getQueue() {
   await requireCuratorSession();
@@ -134,5 +135,92 @@ export async function getIngredientReviewDetail(id: string): Promise<IngredientR
     information: information.data,
     writeup: writeup.data,
     allowedFunctions: catalog.data,
+  };
+}
+
+type ProductRecord = {
+  id: string;
+  name: string;
+  created_at: string;
+  short_description: string | null;
+  brands: { name: string } | null;
+};
+
+type OriginRecord = {
+  id: string;
+  brand_name: string;
+  raw_ingredient_text: string | null;
+};
+
+async function approvalSources(db: ReturnType<typeof serviceClient>, ids: string[]) {
+  if (!ids.length) return new Map<string, ProductSource>();
+  const { data, error } = await db.from("submission_audit")
+    .select("submission_id, actor")
+    .in("submission_id", ids).eq("action", "approve")
+    .order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (error) throw error;
+  const sources = new Map<string, ProductSource>();
+  for (const audit of data || []) {
+    if (!sources.has(audit.submission_id)) sources.set(audit.submission_id, classifyProductSource(audit.actor));
+  }
+  return sources;
+}
+
+export async function getRecentlyAddedProducts(pageValue: unknown = 1) {
+  await requireCuratorSession();
+  const db = serviceClient();
+  const page = productPage(pageValue);
+  const { data, error, count } = await db.from("products")
+    .select("id, name, created_at, brands(name), product_ingredients(count), product_submissions!inner(id, brand_name)", { count: "exact" })
+    .eq("product_submissions.status", "approved")
+    .not("product_submissions.product_id", "is", null)
+    .order("created_at", { ascending: false }).order("id", { ascending: false })
+    .order("processed_at", { referencedTable: "product_submissions", ascending: false, nullsFirst: false })
+    .order("id", { referencedTable: "product_submissions", ascending: false })
+    .range((page - 1) * 50, page * 50 - 1)
+    .returns<(ProductRecord & { product_ingredients: { count: number }[]; product_submissions: OriginRecord[] })[]>();
+  if (error) throw error;
+  const sources = await approvalSources(db, (data || []).flatMap((row) => row.product_submissions.map((submission) => submission.id)));
+  const products: RecentlyAddedProduct[] = (data || []).map((row) => {
+    const submission = row.product_submissions[0];
+    return {
+      id: row.id, name: row.name, brand: row.brands?.name || submission?.brand_name || "Unknown brand",
+      addedAt: row.created_at, ingredientCount: row.product_ingredients[0]?.count || 0,
+      source: sources.get(submission?.id) || "Unknown", submissionId: submission?.id || null,
+    };
+  });
+  return { products, page, hasNextPage: page * 50 < (count || 0) };
+}
+
+export async function getRecentlyAddedProductDetail(id: string): Promise<RecentlyAddedProductDetail> {
+  await requireCuratorSession();
+  const db = serviceClient();
+  const product = await db.from("products").select("id, name, created_at, short_description, brands(name)")
+    .eq("id", id).maybeSingle<ProductRecord>();
+  if (product.error) throw product.error;
+  if (!product.data) notFound();
+  const [origin, ingredients] = await Promise.all([
+    db.from("product_submissions").select("id, brand_name, raw_ingredient_text")
+      .eq("status", "approved").eq("product_id", id)
+      .order("processed_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false })
+      .limit(1).maybeSingle<OriginRecord>(),
+    db.from("product_ingredients").select("id, position, ingredients(inci_name, ingredient_information!ingredient_id(rating, functions))")
+      .eq("product_id", id).order("position")
+      .returns<{ id: string; position: number; ingredients: { inci_name: string; ingredient_information: { rating: string | null; functions: string[] | null } | null } | null }[]>(),
+  ]);
+  if (origin.error) throw origin.error;
+  if (ingredients.error) throw ingredients.error;
+  const sources = await approvalSources(db, origin.data ? [origin.data.id] : []);
+  const row = product.data;
+  return {
+    id: row.id, name: row.name, brand: row.brands?.name || origin.data?.brand_name || "Unknown brand",
+    addedAt: row.created_at, ingredientCount: ingredients.data?.length || 0,
+    source: sources.get(origin.data?.id || "") || "Unknown", submissionId: origin.data?.id || null,
+    shortDescription: row.short_description, rawIngredientText: origin.data?.raw_ingredient_text || null,
+    ingredients: (ingredients.data || []).map((entry) => ({
+      id: entry.id, position: entry.position, name: entry.ingredients?.inci_name || "Unknown ingredient",
+      rating: entry.ingredients?.ingredient_information?.rating || null,
+      functions: entry.ingredients?.ingredient_information?.functions || null,
+    })),
   };
 }

@@ -16,7 +16,7 @@ export default async function SubmissionPage({ params }: { params: Promise<{ id:
           <h1>{detail.submission.product_name}</h1>
           <p className="brand-line">{detail.submission.brand_name}</p>
           <dl className="meta-grid">
-            <div><dt>Status</dt><dd><span className="status">Pending human</span></dd></div>
+            <div><dt>Status</dt><dd><span className="status">{detail.submission.status.replaceAll("_", " ")}</span></dd></div>
             <div><dt>Submitted</dt><dd>{new Date(detail.submission.created_at).toLocaleString()}</dd></div>
             <div><dt>Submitter</dt><dd>{detail.submission.submitted_by || "Anonymous"}</dd></div>
             <div><dt>Product evidence</dt><dd>{verification.found ? "Exact page found" : "Not verified"}</dd></div>
