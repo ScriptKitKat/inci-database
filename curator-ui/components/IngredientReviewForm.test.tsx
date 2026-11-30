@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { IngredientReviewForm } from "./IngredientReviewForm";
 import type { IngredientReviewDetail } from "@/lib/types";
 
-const actions = vi.hoisted(() => ({ publish: vi.fn(), retry: vi.fn(), skip: vi.fn() }));
+const actions = vi.hoisted(() => ({ publish: vi.fn(), retry: vi.fn(), skip: vi.fn(), addFunction: vi.fn() }));
 vi.mock("@/app/actions", () => ({
+  addIngredientFunctionAction: actions.addFunction,
   publishIngredientReviewAction: actions.publish,
   retryIngredientReviewAction: actions.retry,
   skipIngredientReviewAction: actions.skip,
@@ -20,6 +21,41 @@ const detail: IngredientReviewDetail = {
 };
 
 describe("IngredientReviewForm", () => {
+  it("adds and selects a new catalog function without publishing", async () => {
+    actions.addFunction.mockResolvedValue({ ok: true, function: "skin_barrier_support" });
+    actions.publish.mockResolvedValue({ ok: true });
+    render(<IngredientReviewForm detail={detail} />);
+    fireEvent.change(screen.getByLabelText("Add function"), { target: { value: " Skin-Barrier  Support " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add function" }));
+    expect(actions.addFunction).toHaveBeenCalledWith("one", " Skin-Barrier  Support ");
+    expect(await screen.findByRole("checkbox", { name: "skin barrier support" })).toBeChecked();
+    expect(screen.getByLabelText("Add function")).toHaveValue("");
+    expect(actions.publish).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "humectant" }));
+    expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", expect.objectContaining({
+      functions: ["emollient", "skin_barrier_support", "humectant"],
+    })));
+  });
+  it("selects an existing function without adding a duplicate checkbox", async () => {
+    actions.addFunction.mockResolvedValue({ ok: true, function: "humectant" });
+    render(<IngredientReviewForm detail={detail} />);
+    fireEvent.change(screen.getByLabelText("Add function"), { target: { value: "Humectant" } });
+    fireEvent.keyDown(screen.getByLabelText("Add function"), { key: "Enter" });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked());
+    expect(screen.getAllByRole("checkbox")).toHaveLength(detail.allowedFunctions.length);
+    expect(actions.publish).not.toHaveBeenCalled();
+  });
+  it("shows add errors and preserves the catalog and input", async () => {
+    actions.addFunction.mockResolvedValue({ ok: false, error: "Invalid function name" });
+    render(<IngredientReviewForm detail={detail} />);
+    fireEvent.change(screen.getByLabelText("Add function"), { target: { value: "Bad!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add function" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid function name");
+    expect(screen.getByLabelText("Add function")).toHaveValue("Bad!");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(detail.allowedFunctions.length);
+  });
   it("prefills each proposal field and falls back to draft values for empty fields", () => {
     render(<IngredientReviewForm detail={detail} />);
     expect(screen.getByLabelText("Rating")).toHaveValue("wowza");
