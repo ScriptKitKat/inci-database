@@ -6,16 +6,19 @@ import { getRecentlyAddedProductDetail, getRecentlyAddedProducts } from "@/lib/d
 
 vi.mock("@/lib/data", () => ({ getRecentlyAddedProducts: vi.fn(), getRecentlyAddedProductDetail: vi.fn() }));
 afterEach(cleanup);
-const product = { id: "p1", name: "Catalog serum", brand: "Catalog brand", addedAt: "2026-11-29T12:00:00Z", ingredientCount: 2, source: "Auto-approved by pipeline" as const, submissionId: "s1" };
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions", () => ({ reviseProductIngredientsAction: vi.fn(), unpublishProductAction: vi.fn() }));
+const product = { published: true, id: "p1", name: "Catalog serum", brand: "Catalog brand", addedAt: "2026-11-29T12:00:00Z", ingredientCount: 2, source: "Auto-approved by pipeline" as const, submissionId: "s1" };
 
 describe("Recently added products", () => {
   it("renders catalog rows, sources, dates, navigation, and pagination", async () => {
-    vi.mocked(getRecentlyAddedProducts).mockResolvedValue({ products: [product, { ...product, id: "p2", source: "Curator-approved" }], page: 2, hasNextPage: true });
+    vi.mocked(getRecentlyAddedProducts).mockResolvedValue({ products: [product, { ...product, id: "p2", published: false, source: "Curator-approved" }], page: 2, hasNextPage: true });
     render(await RecentProductsPage({ searchParams: Promise.resolve({ page: "2" }) }));
     expect(getRecentlyAddedProducts).toHaveBeenCalledWith("2");
     expect(screen.getByRole("heading", { name: "Recently added products" })).toBeTruthy();
     expect(screen.getByText("Auto-approved by pipeline")).toBeTruthy();
     expect(screen.getByText("Curator-approved")).toBeTruthy();
+    expect(screen.getByText("Pulled back / not published")).toBeTruthy();
     expect(screen.getAllByText(new Date(product.addedAt).toLocaleString())).toHaveLength(2);
     for (const [name, href] of [["Review queue", "/"], ["Recently added", "/products/recent"], ["Next page", "/products/recent?page=3"], ["Previous page", "/products/recent?page=1"]]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
@@ -35,8 +38,8 @@ describe("Recently added products", () => {
 describe("Recently added product detail", () => {
   it("shows stored ingredients and the original label directly below for comparison", async () => {
     vi.mocked(getRecentlyAddedProductDetail).mockResolvedValue({ ...product, shortDescription: "A serum", rawIngredientText: "Water, Wax", ingredients: [
-      { id: "pi1", position: 1, name: "Water", rating: "okie", functions: ["solvent"] },
-      { id: "pi2", position: 2, name: "Wax", rating: null, functions: null },
+      { id: "pi1", ingredientId: "i1", position: 1, name: "Water", rating: "okie", functions: ["solvent"] },
+      { id: "pi2", ingredientId: "i2", position: 2, name: "Wax", rating: null, functions: null },
     ] });
     render(await RecentProductPage({ params: Promise.resolve({ id: "p1" }) }));
     expect(getRecentlyAddedProductDetail).toHaveBeenCalledWith("p1");
@@ -47,7 +50,9 @@ describe("Recently added product detail", () => {
     expect(screen.getByRole("link", { name: "← Recently added products" }).getAttribute("href")).toBe("/products/recent");
     expect(screen.getByRole("link", { name: "View originating submission" }).getAttribute("href")).toBe("/submissions/s1");
     expect(screen.getByRole("link", { name: "Review queue" }).getAttribute("href")).toBe("/");
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Fix ingredients" })).toBeTruthy();
   });
   it.each([null, "", "   "])("makes missing label %s and legacy provenance explicit", async (rawIngredientText) => {
     vi.mocked(getRecentlyAddedProductDetail).mockResolvedValue({ ...product, submissionId: null, source: "Unknown", shortDescription: null, rawIngredientText, ingredients: [] });

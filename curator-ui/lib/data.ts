@@ -139,6 +139,7 @@ export async function getIngredientReviewDetail(id: string): Promise<IngredientR
 }
 
 type ProductRecord = {
+  published: boolean;
   id: string;
   name: string;
   created_at: string;
@@ -171,7 +172,7 @@ export async function getRecentlyAddedProducts(pageValue: unknown = 1) {
   const db = serviceClient();
   const page = productPage(pageValue);
   const { data, error, count } = await db.from("products")
-    .select("id, name, created_at, brands(name), product_ingredients(count), product_submissions!inner(id, brand_name)", { count: "exact" })
+    .select("id, name, published, created_at, brands(name), product_ingredients(count), product_submissions!inner(id, brand_name)", { count: "exact" })
     .eq("product_submissions.status", "approved")
     .not("product_submissions.product_id", "is", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false })
@@ -184,7 +185,7 @@ export async function getRecentlyAddedProducts(pageValue: unknown = 1) {
   const products: RecentlyAddedProduct[] = (data || []).map((row) => {
     const submission = row.product_submissions[0];
     return {
-      id: row.id, name: row.name, brand: row.brands?.name || submission?.brand_name || "Unknown brand",
+      id: row.id, published: row.published, name: row.name, brand: row.brands?.name || submission?.brand_name || "Unknown brand",
       addedAt: row.created_at, ingredientCount: row.product_ingredients[0]?.count || 0,
       source: sources.get(submission?.id) || "Unknown", submissionId: submission?.id || null,
     };
@@ -195,7 +196,7 @@ export async function getRecentlyAddedProducts(pageValue: unknown = 1) {
 export async function getRecentlyAddedProductDetail(id: string): Promise<RecentlyAddedProductDetail> {
   await requireCuratorSession();
   const db = serviceClient();
-  const product = await db.from("products").select("id, name, created_at, short_description, brands(name)")
+  const product = await db.from("products").select("id, name, published, created_at, short_description, brands(name)")
     .eq("id", id).maybeSingle<ProductRecord>();
   if (product.error) throw product.error;
   if (!product.data) notFound();
@@ -204,21 +205,21 @@ export async function getRecentlyAddedProductDetail(id: string): Promise<Recentl
       .eq("status", "approved").eq("product_id", id)
       .order("processed_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false })
       .limit(1).maybeSingle<OriginRecord>(),
-    db.from("product_ingredients").select("id, position, ingredients(inci_name, ingredient_information!ingredient_id(rating, functions))")
+    db.from("product_ingredients").select("id, ingredient_id, position, ingredients(inci_name, ingredient_information!ingredient_id(rating, functions))")
       .eq("product_id", id).order("position")
-      .returns<{ id: string; position: number; ingredients: { inci_name: string; ingredient_information: { rating: string | null; functions: string[] | null } | null } | null }[]>(),
+      .returns<{ id: string; ingredient_id: string; position: number; ingredients: { inci_name: string; ingredient_information: { rating: string | null; functions: string[] | null } | null } | null }[]>(),
   ]);
   if (origin.error) throw origin.error;
   if (ingredients.error) throw ingredients.error;
   const sources = await approvalSources(db, origin.data ? [origin.data.id] : []);
   const row = product.data;
   return {
-    id: row.id, name: row.name, brand: row.brands?.name || origin.data?.brand_name || "Unknown brand",
+    id: row.id, published: row.published, name: row.name, brand: row.brands?.name || origin.data?.brand_name || "Unknown brand",
     addedAt: row.created_at, ingredientCount: ingredients.data?.length || 0,
     source: sources.get(origin.data?.id || "") || "Unknown", submissionId: origin.data?.id || null,
     shortDescription: row.short_description, rawIngredientText: origin.data?.raw_ingredient_text || null,
     ingredients: (ingredients.data || []).map((entry) => ({
-      id: entry.id, position: entry.position, name: entry.ingredients?.inci_name || "Unknown ingredient",
+      id: entry.id, ingredientId: entry.ingredient_id, position: entry.position, name: entry.ingredients?.inci_name || "Unknown ingredient",
       rating: entry.ingredients?.ingredient_information?.rating || null,
       functions: entry.ingredients?.ingredient_information?.functions || null,
     })),

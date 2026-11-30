@@ -69,6 +69,7 @@ export type IngredientReviewDetail = {
 };
 
 export type RecentlyAddedProduct = {
+  published: boolean;
   id: string;
   name: string;
   brand: string;
@@ -82,6 +83,7 @@ export type RecentlyAddedProductDetail = RecentlyAddedProduct & {
   shortDescription: string | null;
   rawIngredientText: string | null;
   ingredients: {
+    ingredientId: string;
     id: string;
     position: number;
     name: string;

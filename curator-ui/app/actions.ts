@@ -213,3 +213,26 @@ export async function skipIngredientReviewAction(id: string): Promise<Result> {
   revalidatePath(`/ingredients/${id}`);
   redirect("/");
 }
+
+export async function unpublishProductAction(id: string, reason: string): Promise<Result> {
+  const session = await requireCuratorSession();
+  if (reason.trim().length < 10) return { ok: false, error: "Enter at least 10 characters." };
+  const { error } = await serviceClient().rpc("unpublish_product", {
+    p_product_id: id, p_reason: reason.trim(), p_actor: session.displayName,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/products/recent");
+  revalidatePath(`/products/recent/${id}`);
+  return { ok: true };
+}
+
+export async function reviseProductIngredientsAction(id: string, ingredientIds: string[]): Promise<Result> {
+  const session = await requireCuratorSession();
+  const { error } = await serviceClient().rpc("revise_product_ingredients", {
+    p_product_id: id, p_ingredient_ids: ingredientIds, p_actor: session.displayName,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/products/recent");
+  revalidatePath(`/products/recent/${id}`);
+  return { ok: true };
+}

@@ -8,11 +8,11 @@ vi.mock("@/lib/auth", () => ({ requireCuratorSession: mocks.session }));
 vi.mock("@/lib/supabase", () => ({ serviceClient: mocks.client }));
 vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 const calls = vi.fn();
-const product = { id: "p1", name: "Catalog serum", created_at: "2026-11-29T12:00:00Z", short_description: "A serum", brands: { name: "Catalog brand" } };
+const product = { id: "p1", name: "Catalog serum", published: true, created_at: "2026-11-29T12:00:00Z", short_description: "A serum", brands: { name: "Catalog brand" } };
 const submission = { id: "s1", brand_name: "Submitted brand", raw_ingredient_text: "Water, Wax" };
 const ingredients = [
-  { id: "pi1", position: 1, ingredients: { inci_name: "Water", ingredient_information: { rating: "okie", functions: ["solvent"] } } },
-  { id: "pi2", position: 2, ingredients: { inci_name: "Wax", ingredient_information: null } },
+  { id: "pi1", ingredient_id: "i1", position: 1, ingredients: { inci_name: "Water", ingredient_information: { rating: "okie", functions: ["solvent"] } } },
+  { id: "pi2", ingredient_id: "i2", position: 2, ingredients: { inci_name: "Wax", ingredient_information: null } },
 ];
 function setup(detail = false, overrides: Record<string, unknown> = {}, errorTable?: string) {
   const records: Record<string, unknown> = {
@@ -52,8 +52,8 @@ describe("recent products list", () => {
   it("authenticates first, filters approved linked submissions, counts ingredients, and pages by catalog creation time", async () => {
     const result = await getRecentlyAddedProducts("2");
     expect(mocks.session.mock.invocationCallOrder[0]).toBeLessThan(mocks.client.mock.invocationCallOrder[0]);
-    expect(result).toEqual({ page: 2, hasNextPage: true, products: [{ id: "p1", name: "Catalog serum", brand: "Catalog brand", addedAt: product.created_at, ingredientCount: 2, source: "Auto-approved by pipeline", submissionId: "s1" }] });
-    expect(calls).toHaveBeenCalledWith("products", "select", "id, name, created_at, brands(name), product_ingredients(count), product_submissions!inner(id, brand_name)", { count: "exact" });
+    expect(result).toEqual({ page: 2, hasNextPage: true, products: [{ id: "p1", name: "Catalog serum", published: true, brand: "Catalog brand", addedAt: product.created_at, ingredientCount: 2, source: "Auto-approved by pipeline", submissionId: "s1" }] });
+    expect(calls).toHaveBeenCalledWith("products", "select", "id, name, published, created_at, brands(name), product_ingredients(count), product_submissions!inner(id, brand_name)", { count: "exact" });
     expect(calls).toHaveBeenCalledWith("products", "eq", "product_submissions.status", "approved");
     expect(calls).toHaveBeenCalledWith("products", "not", "product_submissions.product_id", "is", null);
     expect(calls).toHaveBeenCalledWith("products", "order", "created_at", { ascending: false });
@@ -79,9 +79,9 @@ describe("recent product detail", () => {
     setup(true);
     const result = await getRecentlyAddedProductDetail("p1");
     expect(mocks.session.mock.invocationCallOrder[0]).toBeLessThan(mocks.client.mock.invocationCallOrder[0]);
-    expect(result).toMatchObject({ name: "Catalog serum", brand: "Catalog brand", shortDescription: "A serum", rawIngredientText: "Water, Wax", source: "Auto-approved by pipeline", submissionId: "s1", ingredients: [
-      { id: "pi1", position: 1, name: "Water", rating: "okie", functions: ["solvent"] },
-      { id: "pi2", position: 2, name: "Wax", rating: null, functions: null },
+    expect(result).toMatchObject({ name: "Catalog serum", published: true, brand: "Catalog brand", shortDescription: "A serum", rawIngredientText: "Water, Wax", source: "Auto-approved by pipeline", submissionId: "s1", ingredients: [
+      { id: "pi1", ingredientId: "i1", position: 1, name: "Water", rating: "okie", functions: ["solvent"] },
+      { id: "pi2", ingredientId: "i2", position: 2, name: "Wax", rating: null, functions: null },
     ] });
     expect(calls).toHaveBeenCalledWith("products", "eq", "id", "p1");
     expect(calls).toHaveBeenCalledWith("product_submissions", "eq", "status", "approved");
@@ -89,7 +89,7 @@ describe("recent product detail", () => {
     expect(calls).toHaveBeenCalledWith("product_submissions", "limit", 1);
     expect(calls).toHaveBeenCalledWith("product_ingredients", "eq", "product_id", "p1");
     expect(calls).toHaveBeenCalledWith("product_ingredients", "order", "position");
-    expect(calls).toHaveBeenCalledWith("product_ingredients", "select", "id, position, ingredients(inci_name, ingredient_information!ingredient_id(rating, functions))");
+    expect(calls).toHaveBeenCalledWith("product_ingredients", "select", "id, ingredient_id, position, ingredients(inci_name, ingredient_information!ingredient_id(rating, functions))");
   });
   it("shows legacy products without an approved submission", async () => {
     setup(true, { product_submissions: null });
