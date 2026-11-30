@@ -236,3 +236,15 @@ export async function reviseProductIngredientsAction(id: string, ingredientIds: 
   revalidatePath(`/products/recent/${id}`);
   return { ok: true };
 }
+
+export async function addIngredientFunctionAction(
+  id: string, name: string,
+): Promise<{ ok: true; function: string } | { ok: false; error: string }> {
+  await requireCuratorSession();
+  const { data, error } = await serviceClient().rpc("add_ingredient_function", { p_name: name });
+  if (error) return { ok: false, error: error.message };
+  if (typeof data !== "string" || !data) return { ok: false, error: "Could not add ingredient function." };
+  revalidatePath("/");
+  revalidatePath(`/ingredients/${id}`);
+  return { ok: true, function: data };
+}
