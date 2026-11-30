@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { publishIngredientReviewAction, retryIngredientReviewAction, skipIngredientReviewAction } from "@/app/actions";
+import { addIngredientFunctionAction, publishIngredientReviewAction, retryIngredientReviewAction, skipIngredientReviewAction } from "@/app/actions";
 import type { IngredientReviewDetail, IngredientReviewFields } from "@/lib/types";
 
 export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetail }) {
@@ -16,6 +16,8 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
   const proposedSummary = typeof proposal?.summary === "string" ? proposal.summary.trim() : "";
   const proposedDetails = typeof proposal?.details === "string" ? proposal.details.trim() : "";
   const [rating, setRating] = useState((validRating ? proposedRating : null) || detail.information?.rating || "");
+  const [allowedFunctions, setAllowedFunctions] = useState(detail.allowedFunctions);
+  const [newFunction, setNewFunction] = useState("");
   const [functions, setFunctions] = useState(proposedFunctions.length ? [...new Set(proposedFunctions)] : detail.information?.functions || []);
   const [facts, setFacts] = useState((proposedFacts.length ? [...new Set(proposedFacts)] : detail.writeup?.quick_facts || []).join("\n"));
   const [summary, setSummary] = useState(proposedSummary ? proposedSummary : detail.writeup?.summary || "");
@@ -27,6 +29,18 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
     startTransition(async () => {
       const result = await action();
       if (!result.ok) setError(result.error || "Could not update ingredient review.");
+    });
+  }
+  function addFunction() {
+    run(async () => {
+      const result = await addIngredientFunctionAction(detail.ingredient.id, newFunction);
+      if (result.ok) {
+        const slug = result.function;
+        setAllowedFunctions((current) => current.includes(slug) ? current : [...current, slug]);
+        setFunctions((current) => current.includes(slug) ? current : [...current, slug]);
+        setNewFunction("");
+      }
+      return result;
     });
   }
   function publish() {
@@ -55,11 +69,16 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
     <fieldset className="function-options">
       <legend>Functions</legend>
       <div className="function-grid">
-        {detail.allowedFunctions.map((value) => <label key={value} htmlFor={`${functionsId}-${value}`}>
+        {allowedFunctions.map((value) => <label key={value} htmlFor={`${functionsId}-${value}`}>
           <input id={`${functionsId}-${value}`} type="checkbox" value={value} checked={functions.includes(value)}
             onChange={(event) => setFunctions((current) => event.target.checked ? [...current, value] : current.filter((selected) => selected !== value))} />
           {value.replaceAll("_", " ")}
         </label>)}
+      </div>
+      <div className="add-function">
+        <label>Add function<input value={newFunction} disabled={pending} onChange={(event) => setNewFunction(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (!pending && newFunction.trim()) addFunction(); } }} /></label>
+        <button type="button" disabled={pending || !newFunction.trim()} onClick={addFunction}>Add function</button>
       </div>
     </fieldset>
     <label>Quick facts (one per line)<textarea value={facts} onChange={(event) => setFacts(event.target.value)} /></label>

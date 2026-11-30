@@ -168,3 +168,41 @@ describe("ingredient review actions", () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 });
+
+describe("addIngredientFunctionAction", () => {
+  beforeEach(() => { vi.resetAllMocks(); });
+  it("requires a curator session and returns the catalog slug without redirecting", async () => {
+    const { addIngredientFunctionAction } = await import("./actions");
+    const { requireCuratorSession } = await import("@/lib/auth");
+    const { redirect } = await import("next/navigation");
+    mocks.localRpc.mockResolvedValue({ data: "skin_barrier_support", error: null });
+    expect(await addIngredientFunctionAction("one", " Skin-Barrier Support ")).toEqual({ ok: true, function: "skin_barrier_support" });
+    expect(requireCuratorSession).toHaveBeenCalledOnce();
+    expect(mocks.localRpc).toHaveBeenCalledWith("add_ingredient_function", { p_name: " Skin-Barrier Support " });
+    expect(vi.mocked(requireCuratorSession).mock.invocationCallOrder[0]).toBeLessThan(mocks.localRpc.mock.invocationCallOrder[0]);
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/"], ["/ingredients/one"]]);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+  it("does not call the RPC when the session check fails", async () => {
+    const { addIngredientFunctionAction } = await import("./actions");
+    const { requireCuratorSession } = await import("@/lib/auth");
+    vi.mocked(requireCuratorSession).mockRejectedValueOnce(new Error("Unauthorized"));
+    await expect(addIngredientFunctionAction("one", "humectant")).rejects.toThrow("Unauthorized");
+    expect(mocks.localRpc).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+  it("returns RPC errors without revalidating or redirecting", async () => {
+    const { addIngredientFunctionAction } = await import("./actions");
+    const { redirect } = await import("next/navigation");
+    mocks.localRpc.mockResolvedValue({ data: null, error: { message: "Invalid function name" } });
+    expect(await addIngredientFunctionAction("one", "Bad!")).toEqual({ ok: false, error: "Invalid function name" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+  it("rejects an empty RPC result", async () => {
+    const { addIngredientFunctionAction } = await import("./actions");
+    mocks.localRpc.mockResolvedValue({ data: null, error: null });
+    expect(await addIngredientFunctionAction("one", "humectant")).toEqual({ ok: false, error: "Could not add ingredient function." });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
