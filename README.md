@@ -41,4 +41,4 @@ select * from match_ingredient('Sodium Hyaluronate');
 
 ## Notes on rating
 
-`ingredient_information.rating` (`ew_ew`, `okie`, `yippe`, `wowza`) is a human editorial judgment. Set it via the Supabase dashboard.
+`ingredient_information.rating` (`ew_ew`, `neutral`, `goodie`, `wowza`) is a human editorial judgment. Set it via the Supabase dashboard.

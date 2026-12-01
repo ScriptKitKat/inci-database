@@ -6,7 +6,7 @@ INSERT INTO ingredients (id, inci_name, slug) VALUES
   ('50000000-0000-0000-0000-000000000001', 'Review Test', 'review-test');
 INSERT INTO ingredient_enrichment_queue (ingredient_id, claim_id, locked_at, anthropic_batch_id, attempt_count)
 VALUES ('50000000-0000-0000-0000-000000000001', '51000000-0000-0000-0000-000000000001', now(), 'batch', 2);
-CREATE TEMP TABLE review_payload AS SELECT '{"rating":"yippe","functions":["humectant"],
+CREATE TEMP TABLE review_payload AS SELECT '{"rating":"goodie","functions":["humectant"],
  "quick_facts":["Retains moisture"],"summary":"A humectant.","details":"Helps retain water.",
  "confidence":0.2,"rationale":"Uncertain"}'::jsonb AS value;
 SELECT review_ingredient_enrichment('50000000-0000-0000-0000-000000000001',
@@ -42,9 +42,9 @@ SELECT ok((SELECT quick_facts = ARRAY['Retains moisture'] AND summary = 'A humec
 SELECT ok((SELECT status = 'ingredient_description_filled' AND review_reason IS NULL AND claim_id IS NULL
  AND locked_at IS NULL AND anthropic_batch_id IS NULL AND attempt_count = 2 FROM ingredient_enrichment_queue), 'unrated publish completes queue without incrementing attempts');
 UPDATE ingredient_enrichment_queue SET status = 'pending_human';
-SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', 'yippe',
+SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', 'goodie',
  ARRAY['humectant'], ARRAY['Retains moisture'], 'A humectant.', 'Helps retain water.');
-SELECT is((SELECT rating::text FROM ingredient_information WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'yippe', 'publish writes rating');
+SELECT is((SELECT rating::text FROM ingredient_information WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'goodie', 'publish writes rating');
 SELECT is((SELECT functions FROM ingredient_information WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), ARRAY['humectant'], 'publish writes functions');
 SELECT ok((SELECT quick_facts = ARRAY['Retains moisture'] AND summary = 'A humectant.' AND details = 'Helps retain water.' AND editorial_metadata->>'status' = 'published'
  FROM ingredient_writeups WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'publish writes complete published writeup');
@@ -55,7 +55,7 @@ SELECT throws_ok($$SELECT publish_ingredient_enrichment_review('50000000-0000-00
 UPDATE ingredient_enrichment_queue SET status = 'pending_human';
 UPDATE ingredient_writeups SET editorial_metadata = '{"status":"draft","language":"en"}' WHERE ingredient_id = '50000000-0000-0000-0000-000000000001';
 SELECT publish_ingredient_enrichment_review('50000000-0000-0000-0000-000000000001', NULL, '{}', '{}', ' ', '');
-SELECT ok((SELECT rating = 'yippe' AND functions = ARRAY['humectant'] FROM ingredient_information
+SELECT ok((SELECT rating = 'goodie' AND functions = ARRAY['humectant'] FROM ingredient_information
  WHERE ingredient_id = '50000000-0000-0000-0000-000000000001'), 'empty overrides preserve information');
 SELECT ok((SELECT quick_facts = ARRAY['Retains moisture'] AND summary = 'A humectant.' AND details = 'Helps retain water.'
  AND editorial_metadata = '{"status":"published","language":"en"}' FROM ingredient_writeups

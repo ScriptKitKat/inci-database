@@ -38,12 +38,12 @@ describe("Recently added products", () => {
 describe("Recently added product detail", () => {
   it("shows stored ingredients and the original label directly below for comparison", async () => {
     vi.mocked(getRecentlyAddedProductDetail).mockResolvedValue({ ...product, shortDescription: "A serum", rawIngredientText: "Water, Wax", ingredients: [
-      { id: "pi1", ingredientId: "i1", position: 1, name: "Water", rating: "okie", functions: ["solvent"] },
+      { id: "pi1", ingredientId: "i1", position: 1, name: "Water", rating: "neutral", functions: ["solvent"] },
       { id: "pi2", ingredientId: "i2", position: 2, name: "Wax", rating: null, functions: null },
     ] });
     render(await RecentProductPage({ params: Promise.resolve({ id: "p1" }) }));
     expect(getRecentlyAddedProductDetail).toHaveBeenCalledWith("p1");
-    for (const text of ["Catalog serum", "Catalog brand", "A serum", "Auto-approved by pipeline", "Stored ingredients", "Water", "Wax", "okie", "solvent", "Original submitted label", "Water, Wax"]) {
+    for (const text of ["Catalog serum", "Catalog brand", "A serum", "Auto-approved by pipeline", "Stored ingredients", "Water", "Wax", "neutral", "solvent", "Original submitted label", "Water, Wax"]) {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(screen.getAllByRole("row")).toHaveLength(3);

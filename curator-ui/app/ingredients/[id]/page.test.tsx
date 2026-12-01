@@ -23,7 +23,7 @@ describe("IngredientPage", () => {
     vi.mocked(getIngredientReviewDetail).mockResolvedValue({
       ingredient: { id: "one", inci_name: "Iron Oxides" }, reason: "invalid_enrichment_result",
       proposal: { rating: 5, functions: { invalid: true }, quick_facts: ["Proposed fact"], summary: "Proposed summary", details: "Proposed details", confidence: 0.2, rationale: "Uncertain" },
-      information: { rating: "okie", functions: ["colorant_opacifying"], cosing_information: { description: "Pigment" } },
+      information: { rating: "neutral", functions: ["colorant_opacifying"], cosing_information: { description: "Pigment" } },
       writeup: { quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details", editorial_metadata: { status: "draft" } },
       allowedFunctions: ["colorant_opacifying"],
     });

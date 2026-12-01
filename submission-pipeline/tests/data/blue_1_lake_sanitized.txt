@@ -1,6 +1,6 @@
 ```json
 {
-  "rating": "yippe",
+  "rating": "goodie",
   "functions": [
     "colorant_opacifying"
   ],
