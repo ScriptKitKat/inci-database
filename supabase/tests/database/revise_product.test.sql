@@ -2,7 +2,7 @@ BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 
-SELECT plan(42);
+SELECT plan(47);
 
 INSERT INTO brands(id,name,slug) VALUES
   ('30000000-0000-0000-0000-000000000301', 'Revision test brand', 'revision-test-brand');
@@ -292,6 +292,16 @@ SELECT lives_ok(
   $$SELECT revise_product_ingredients('30000000-0000-0000-0000-000000000003', ARRAY['30000000-0000-0000-0000-000000000101', '30000000-0000-0000-0000-000000000102']::UUID[])$$,
   'legacy product can be revised without submission'
 );
+
+SELECT lives_ok(
+  $$SELECT revise_product_ingredients('30000000-0000-0000-0000-000000000001', ARRAY['30000000-0000-0000-0000-000000000103', '30000000-0000-0000-0000-000000000101']::UUID[], 'Priscilla')$$,
+  'unchanged revision preserves existing submission audit behavior'
+);
+SELECT is((SELECT count(*)::int FROM submission_audit WHERE submission_id='30000000-0000-0000-0000-000000000202' AND action='revise_ingredients'), 3, 'unchanged revision still records submission action');
+
+SELECT is((SELECT count(*)::int FROM curator_audit WHERE entity_id='30000000-0000-0000-0000-000000000001' AND action='unpublish'), 1, 'linked unpublish also audits product once');
+SELECT is((SELECT count(*)::int FROM curator_audit WHERE entity_id='30000000-0000-0000-0000-000000000001' AND action='revise_ingredients'), 2, 'linked revisions also audit product');
+SELECT is((SELECT count(*)::int FROM curator_audit WHERE entity_id='30000000-0000-0000-0000-000000000003'), 2, 'legacy unpublish and revision audit product');
 
 RESET ROLE;
 
