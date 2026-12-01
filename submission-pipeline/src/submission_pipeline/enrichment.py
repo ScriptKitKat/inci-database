@@ -13,7 +13,7 @@ ShortText = Annotated[str, Field(min_length=1, max_length=500)]
 class IngredientEnrichment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
-    rating: Literal["ew_ew", "okie", "yippe", "wowza"] | None
+    rating: Literal["ew_ew", "neutral", "goodie", "wowza"] | None
     functions: list[ShortText] | None = Field(max_length=100)
     quick_facts: list[ShortText] | None = Field(max_length=10)
     summary: str | None = Field(min_length=1, max_length=2000)

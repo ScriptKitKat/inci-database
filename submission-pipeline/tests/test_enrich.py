@@ -18,7 +18,7 @@ from submission_pipeline.stages import enrich
 @pytest.fixture
 def payload():
     return {
-        "rating": "yippe",
+        "rating": "goodie",
         "functions": ["humectant"],
         "quick_facts": ["Retains moisture"],
         "summary": "A humectant.",
@@ -40,7 +40,9 @@ def context():
     }
 
 
-def test_valid(payload):
+@pytest.mark.parametrize("rating", ["ew_ew", "neutral", "goodie", "wowza", None])
+def test_valid(payload, rating):
+    payload["rating"] = rating
     result = parse_enrichment(json.dumps(payload), ["humectant"])
     assert result.model_dump() == payload
     assert review_reason(result, 0.8) is None
@@ -96,7 +98,7 @@ def captured_blue_1_lake():
 
 def test_captured_fenced_enrichment(captured_blue_1_lake):
     result = parse_enrichment(captured_blue_1_lake, ["colorant_opacifying"])
-    assert result.rating == "yippe"
+    assert result.rating == "goodie"
     assert result.functions == ["colorant_opacifying"]
     assert result.confidence == 0.85
     assert review_reason(result, 0.8) is None
@@ -130,7 +132,9 @@ def test_request_and_prompt(context):
     text = request["params"]["messages"][0]["content"]
     assert "{{" not in text
     assert json.dumps(context) in text
-    assert "wowza" in text and "rather than guess" in text
+    for rating in ("ew_ew (negative)", "neutral (average)", "goodie (great)", "wowza (exceptional)"):
+        assert rating in text
+    assert "rather than guess" in text
 
 
 @pytest.fixture

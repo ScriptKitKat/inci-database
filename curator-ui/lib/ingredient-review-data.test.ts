@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 const records: Record<string, unknown> = {
   ingredients: { id: "one", inci_name: "Wax" },
-  ingredient_enrichment_queue: { review_reason: "low", proposal: { rating: "okie" } },
+  ingredient_enrichment_queue: { review_reason: "low", proposal: { rating: "neutral" } },
   ingredient_information: null,
   ingredient_writeups: null,
 };
@@ -37,7 +37,7 @@ beforeEach(() => {
 describe("getIngredientReviewDetail", () => {
   it("loads pending reviews and the SQL catalog after authenticating", async () => {
     expect(await getIngredientReviewDetail("one")).toEqual({
-      ingredient: records.ingredients, reason: "low", proposal: { rating: "okie" },
+      ingredient: records.ingredients, reason: "low", proposal: { rating: "neutral" },
       information: null, writeup: null, allowedFunctions: ["humectant"],
     });
     expect(mocks.session.mock.invocationCallOrder[0]).toBeLessThan(mocks.client.mock.invocationCallOrder[0]);
@@ -50,7 +50,7 @@ describe("getIngredientReviewDetail", () => {
   });
   it("loads ingredient information using the available database columns", async () => {
     const information = {
-      rating: "okie", functions: ["humectant"], cosing_information: { description: "Wax" },
+      rating: "neutral", functions: ["humectant"], cosing_information: { description: "Wax" },
     };
     setup({ ingredient_information: information });
     const detail = await getIngredientReviewDetail("one");

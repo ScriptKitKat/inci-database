@@ -71,14 +71,14 @@ def test_expanded_cosing_functions_preserve_distinct_roles():
     validator = _latest_function_sql("public.ingredient_functions_are_valid")
     assert "public.ingredient_function_catalog()" in validator
     sql = _latest_function_sql("public.ingredient_function_catalog")
-    assert "'propellant'" in sql
-    assert "'hair_conditioning'" in sql
-    assert "'skin_conditioning'" in sql
-    assert "'uv_absorber'" in sql
-    assert "'uv_filtering'" in sql
-    assert "'surfactant'" in sql
-    assert "'surfactant_cleansing'" in sql
-    assert "'not_reported'" not in sql
+    assert "SELECT slug FROM public.ingredient_function_catalog_entries ORDER BY slug" in sql
+    migration = MIGRATIONS_DIR / "20261130000500_add_ingredient_function.sql"
+    seed = migration.read_text().split("INSERT INTO public.ingredient_function_catalog_entries", 1)[1]
+    seed = seed.split("ON CONFLICT DO NOTHING;", 1)[0]
+    for function in ("propellant", "hair_conditioning", "skin_conditioning", "uv_absorber",
+                     "uv_filtering", "surfactant", "surfactant_cleansing"):
+        assert f"('{function}')" in seed
+    assert "'not_reported'" not in seed
 
 
 def test_new_ingredients_get_enrichment_shell_and_queue():
@@ -383,3 +383,13 @@ def test_ingredient_enrichment_ddl_tolerates_schema_drift():
     assert "ADD CONSTRAINT ingredient_enrichment_queue_status_check" in schema
     assert "CHECK (attempt_count >= 0)" in schema
     assert "CHECK (length(review_reason) <= 500)" in schema
+
+
+def test_rating_rename_preserves_enrichment_behavior():
+    previous = MIGRATIONS_DIR / "20261129000100_ingredient_enrichment_review.sql"
+    pattern = r"CREATE OR REPLACE FUNCTION public.apply_ingredient_enrichment\s*\(.*?\$\$.*?\$\$;"
+    before = re.search(pattern, previous.read_text(), re.DOTALL).group()
+    after = _latest_function_sql("public.apply_ingredient_enrichment")
+    allowed = "p_payload->>'rating' NOT IN ('ew_ew','neutral','goodie','wowza')"
+    assert allowed in after
+    assert re.sub(r"p_payload->>'rating' NOT IN \([^)]*\)", allowed, before) == after

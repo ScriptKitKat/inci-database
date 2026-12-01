@@ -1,3 +1,4 @@
+import type { IngredientRating } from "./ingredient-rating";
 import type { ProductSource } from "./product-source";
 
 type Evidence = {
@@ -48,7 +49,7 @@ export type IngredientReview = {
 };
 
 export type IngredientReviewFields = {
-  rating: "ew_ew" | "okie" | "yippe" | "wowza" | null;
+  rating: IngredientRating | null;
   functions: string[] | null;
   quick_facts: string[] | null;
   summary: string | null;

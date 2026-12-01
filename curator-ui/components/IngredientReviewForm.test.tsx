@@ -16,11 +16,25 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); });
 const detail: IngredientReviewDetail = {
   ingredient: { id: "one", inci_name: "Wax" }, reason: "low", allowedFunctions: ["humectant", "emollient", "colorant_opacifying"],
   proposal: { rating: "wowza", functions: ["emollient"], quick_facts: [], summary: "Proposed", details: null },
-  information: { rating: "okie", functions: ["humectant"] },
+  information: { rating: "neutral", functions: ["humectant"] },
   writeup: { quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details", editorial_metadata: { status: "draft" } },
 };
 
 describe("IngredientReviewForm", () => {
+  it.each([
+    ["ew_ew", "Ew ew"], ["neutral", "Neutral"], ["goodie", "Goodie"], ["wowza", "Wowza"],
+  ] as const)("prefills and publishes %s from the proposal and dropdown", async (rating, label) => {
+    actions.publish.mockResolvedValue({ ok: true });
+    render(<IngredientReviewForm detail={{ ...detail, proposal: { ...detail.proposal, rating } }} />);
+    const select = screen.getByLabelText("Rating");
+    expect(select).toHaveValue(rating);
+    expect(within(select).getAllByRole("option")).toHaveLength(5);
+    expect(within(select).getByRole("option", { name: label })).toHaveValue(rating);
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.change(select, { target: { value: rating } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve & publish" }));
+    await waitFor(() => expect(actions.publish).toHaveBeenCalledWith("one", expect.objectContaining({ rating })));
+  });
   it("adds and selects a new catalog function without publishing", async () => {
     actions.addFunction.mockResolvedValue({ ok: true, function: "skin_barrier_support" });
     actions.publish.mockResolvedValue({ ok: true });
@@ -70,11 +84,11 @@ describe("IngredientReviewForm", () => {
   });
   it("handles absent and invalid proposals without losing usable draft fields", () => {
     const { rerender } = render(<IngredientReviewForm detail={{ ...detail, proposal: null }} />);
-    expect(screen.getByLabelText("Rating")).toHaveValue("okie");
+    expect(screen.getByLabelText("Rating")).toHaveValue("neutral");
     expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "emollient" })).not.toBeChecked();
     rerender(<IngredientReviewForm key="invalid" detail={{ ...detail, proposal: { rating: 5, functions: [3, "invented"], quick_facts: {}, summary: " ", details: {} } }} />);
-    expect(screen.getByLabelText("Rating")).toHaveValue("okie");
+    expect(screen.getByLabelText("Rating")).toHaveValue("neutral");
     expect(screen.getByRole("checkbox", { name: "humectant" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "emollient" })).not.toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "invented" })).not.toBeInTheDocument();

@@ -2,20 +2,20 @@
 
 import { useId, useState, useTransition } from "react";
 import { addIngredientFunctionAction, publishIngredientReviewAction, retryIngredientReviewAction, skipIngredientReviewAction } from "@/app/actions";
-import type { IngredientReviewDetail, IngredientReviewFields } from "@/lib/types";
+import { ingredientRatings, isIngredientRating, type IngredientRating } from "@/lib/ingredient-rating";
+import type { IngredientReviewDetail } from "@/lib/types";
 
 export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetail }) {
   const functionsId = useId();
   const proposal = detail.proposal;
   const proposedRating = proposal?.rating;
-  const validRating = proposedRating === "ew_ew" || proposedRating === "okie" || proposedRating === "yippe" || proposedRating === "wowza";
   const proposedFunctions = Array.isArray(proposal?.functions)
     ? proposal.functions.filter((value): value is string => typeof value === "string" && detail.allowedFunctions.includes(value)) : [];
   const proposedFacts = Array.isArray(proposal?.quick_facts)
     ? proposal.quick_facts.filter((value): value is string => typeof value === "string" && Boolean(value.trim())) : [];
   const proposedSummary = typeof proposal?.summary === "string" ? proposal.summary.trim() : "";
   const proposedDetails = typeof proposal?.details === "string" ? proposal.details.trim() : "";
-  const [rating, setRating] = useState((validRating ? proposedRating : null) || detail.information?.rating || "");
+  const [rating, setRating] = useState<IngredientRating | "">((isIngredientRating(proposedRating) ? proposedRating : null) || detail.information?.rating || "");
   const [allowedFunctions, setAllowedFunctions] = useState(detail.allowedFunctions);
   const [newFunction, setNewFunction] = useState("");
   const [functions, setFunctions] = useState(proposedFunctions.length ? [...new Set(proposedFunctions)] : detail.information?.functions || []);
@@ -51,7 +51,7 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
       return;
     }
     run(() => publishIngredientReviewAction(detail.ingredient.id, {
-      rating: rating as IngredientReviewFields["rating"] || null,
+      rating: rating || null,
       functions,
       quick_facts: quickFacts,
       summary: summary.trim(),
@@ -62,9 +62,9 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
     <h2>Curator edits</h2>
     <p>Empty fields keep existing draft values. Publishing requires functions, quick facts, summary, and details. Rating is optional.</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
-    <label>Rating<select value={rating} onChange={(event) => setRating(event.target.value as typeof rating)}>
+    <label>Rating<select value={rating} onChange={(event) => setRating(isIngredientRating(event.target.value) ? event.target.value : "")}>
       <option value="">Keep current rating or leave unrated</option>
-      {(["ew_ew", "okie", "yippe", "wowza"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
+      {ingredientRatings.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
     </select></label>
     <fieldset className="function-options">
       <legend>Functions</legend>

@@ -22,7 +22,7 @@ INSERT INTO ingredient_enrichment_queue (ingredient_id, status, attempt_count) V
   ('40000000-0000-0000-0000-000000000002', 'ingredient_description_filled', 0),
   ('40000000-0000-0000-0000-000000000003', 'ingredient_information_filled', 0),
   ('40000000-0000-0000-0000-000000000004', 'unfilled', 3);
-CREATE TEMP TABLE enrichment_payload AS SELECT '{"rating":"yippe","functions":["humectant"],
+CREATE TEMP TABLE enrichment_payload AS SELECT '{"rating":"goodie","functions":["humectant"],
  "quick_facts":["Retains moisture"],"summary":"A humectant.","details":"Helps retain water.",
  "confidence":0.9,"rationale":"Evidence supplied"}'::jsonb AS value;
 
@@ -68,7 +68,7 @@ SELECT is(apply_ingredient_enrichment('40000000-0000-0000-0000-000000000001',
   '41000000-0000-0000-0000-000000000004', (SELECT value FROM enrichment_payload)),
   'ingredient_description_filled', 'both complete parts advance to description filled');
 SELECT is((SELECT rating::text FROM ingredient_information WHERE ingredient_id =
-  '40000000-0000-0000-0000-000000000001'), 'yippe', 'fills missing canonical rating');
+  '40000000-0000-0000-0000-000000000001'), 'goodie', 'fills missing canonical rating');
 SELECT is((SELECT functions FROM ingredient_information WHERE ingredient_id =
   '40000000-0000-0000-0000-000000000001'), ARRAY['humectant'], 'fills missing functions');
 SELECT is((SELECT editorial_metadata->>'status' FROM ingredient_writeups WHERE ingredient_id =
@@ -110,8 +110,10 @@ SELECT is((ingredient_enrichment_context('40000000-0000-0000-0000-000000000002')
   ->'allowed_functions'), to_jsonb(ingredient_function_catalog()), 'vocabulary comes from official catalog');
 
 SELECT is(apply_ingredient_enrichment('40000000-0000-0000-0000-000000000003',
-  '41000000-0000-0000-0000-000000000003', (SELECT value || '{"summary":null,"details":null,"quick_facts":null}'
+  '41000000-0000-0000-0000-000000000003', (SELECT value || '{"rating":"neutral","summary":null,"details":null,"quick_facts":null}'
   FROM enrichment_payload)), 'ingredient_information_filled', 'structured-only output stays in first phase');
+SELECT is((SELECT rating::TEXT FROM ingredient_information WHERE ingredient_id =
+  '40000000-0000-0000-0000-000000000003'), 'neutral', 'accepts neutral enrichment rating');
 SELECT count(*) FROM claim_ingredient_enrichment('41000000-0000-0000-0000-000000000006', 10);
 SELECT is(apply_ingredient_enrichment('40000000-0000-0000-0000-000000000003',
   '41000000-0000-0000-0000-000000000006', (SELECT value || '{"confidence":0.2}' FROM enrichment_payload)),
