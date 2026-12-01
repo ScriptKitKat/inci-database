@@ -4,11 +4,11 @@ import RecentProductsPage from "./page";
 import RecentProductPage from "./[id]/page";
 import { getRecentlyAddedProductDetail, getRecentlyAddedProducts } from "@/lib/data";
 
-vi.mock("@/lib/data", () => ({ getRecentlyAddedProducts: vi.fn(), getRecentlyAddedProductDetail: vi.fn() }));
+vi.mock("@/lib/data", () => ({ getProductBrands: vi.fn().mockResolvedValue([]), getProductHistory: vi.fn().mockResolvedValue([]), getRecentlyAddedProducts: vi.fn(), getRecentlyAddedProductDetail: vi.fn() }));
 afterEach(cleanup);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/actions", () => ({ reviseProductIngredientsAction: vi.fn(), unpublishProductAction: vi.fn() }));
-const product = { published: true, id: "p1", name: "Catalog serum", brand: "Catalog brand", addedAt: "2026-11-29T12:00:00Z", ingredientCount: 2, source: "Auto-approved by pipeline" as const, submissionId: "s1" };
+const product = { brandId: "b1", published: true, id: "p1", name: "Catalog serum", brand: "Catalog brand", addedAt: "2026-11-29T12:00:00Z", ingredientCount: 2, source: "Auto-approved by pipeline" as const, submissionId: "s1" };
 
 describe("Recently added products", () => {
   it("renders catalog rows, sources, dates, navigation, and pagination", async () => {
@@ -20,7 +20,7 @@ describe("Recently added products", () => {
     expect(screen.getByText("Curator-approved")).toBeTruthy();
     expect(screen.getByText("Pulled back / not published")).toBeTruthy();
     expect(screen.getAllByText(new Date(product.addedAt).toLocaleString())).toHaveLength(2);
-    for (const [name, href] of [["Review queue", "/"], ["Recently added", "/products/recent"], ["Next page", "/products/recent?page=3"], ["Previous page", "/products/recent?page=1"]]) {
+    for (const [name, href] of [["Products", "/products"], ["Review queue", "/"], ["Recently added", "/products/recent"], ["Next page", "/products/recent?page=3"], ["Previous page", "/products/recent?page=1"]]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
     }
     expect(screen.getAllByRole("link", { name: "Catalog serum" })[0].getAttribute("href")).toBe("/products/recent/p1");

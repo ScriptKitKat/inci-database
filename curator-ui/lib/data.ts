@@ -4,7 +4,7 @@ import { requireCuratorSession } from "@/lib/auth";
 import { domainMatches, sourceHostname } from "@/lib/domains";
 import { serviceClient } from "@/lib/supabase";
 import { classifyProductSource, productPage, type ProductSource } from "@/lib/product-source";
-import type { RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
+import type { Brand, ProductAudit, RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
 
 export async function getQueue() {
   await requireCuratorSession();
@@ -143,8 +143,12 @@ type ProductRecord = {
   id: string;
   name: string;
   created_at: string;
-  short_description: string | null;
   brands: { name: string } | null;
+};
+
+type ProductDetailRecord = ProductRecord & {
+  brand_id: string;
+  short_description: string | null;
 };
 
 type OriginRecord = {
@@ -196,8 +200,8 @@ export async function getRecentlyAddedProducts(pageValue: unknown = 1) {
 export async function getRecentlyAddedProductDetail(id: string): Promise<RecentlyAddedProductDetail> {
   await requireCuratorSession();
   const db = serviceClient();
-  const product = await db.from("products").select("id, name, published, created_at, short_description, brands(name)")
-    .eq("id", id).maybeSingle<ProductRecord>();
+  const product = await db.from("products").select("id, name, published, created_at, brand_id, short_description, brands(name)")
+    .eq("id", id).maybeSingle<ProductDetailRecord>();
   if (product.error) throw product.error;
   if (!product.data) notFound();
   const [origin, ingredients] = await Promise.all([
@@ -217,11 +221,50 @@ export async function getRecentlyAddedProductDetail(id: string): Promise<Recentl
     id: row.id, published: row.published, name: row.name, brand: row.brands?.name || origin.data?.brand_name || "Unknown brand",
     addedAt: row.created_at, ingredientCount: ingredients.data?.length || 0,
     source: sources.get(origin.data?.id || "") || "Unknown", submissionId: origin.data?.id || null,
-    shortDescription: row.short_description, rawIngredientText: origin.data?.raw_ingredient_text || null,
+    brandId: row.brand_id, shortDescription: row.short_description, rawIngredientText: origin.data?.raw_ingredient_text || null,
     ingredients: (ingredients.data || []).map((entry) => ({
       id: entry.id, ingredientId: entry.ingredient_id, position: entry.position, name: entry.ingredients?.inci_name || "Unknown ingredient",
       rating: entry.ingredients?.ingredient_information?.rating || null,
       functions: entry.ingredients?.ingredient_information?.functions || null,
     })),
   };
+}
+
+export async function getProducts(pageValue: unknown = 1, search: unknown = "", publicationValue: unknown = "all") {
+  await requireCuratorSession();
+  const db = serviceClient();
+  const page = productPage(pageValue);
+  const q = (typeof search === "string" ? search : "").replace(/[^\p{L}\p{N} -]/gu, " ").replace(/\s+/g, " ").trim();
+  const publication = publicationValue === "published" || publicationValue === "pulled-back" ? publicationValue : "all";
+  let query = db.from("products").select("id, name, published, created_at, brands(name)", { count: "exact" });
+  if (q) {
+    const { data: brands, error } = await db.from("brands").select("id").ilike("name", `%${q}%`);
+    if (error) throw error;
+    const ids = (brands || []).map((brand) => brand.id);
+    query = query.or(`name.ilike.%${q}%${ids.length ? `,brand_id.in.(${ids.join(",")})` : ""}`);
+  }
+  if (publication !== "all") query = query.eq("published", publication === "published");
+  const { data, error, count } = await query.order("created_at", { ascending: false }).order("id", { ascending: false })
+    .range((page - 1) * 50, page * 50 - 1).returns<ProductRecord[]>();
+  if (error) throw error;
+  return {
+    products: (data || []).map((row) => ({ id: row.id, name: row.name, published: row.published, brand: row.brands?.name || "Unknown brand", addedAt: row.created_at })),
+    page, q, publication, hasNextPage: page * 50 < (count || 0),
+  };
+}
+
+export async function getProductBrands(): Promise<Brand[]> {
+  await requireCuratorSession();
+  const { data, error } = await serviceClient().from("brands").select("id, name").order("name");
+  if (error) throw error;
+  return data || [];
+}
+
+export async function getProductHistory(id: string): Promise<ProductAudit[]> {
+  await requireCuratorSession();
+  const { data, error } = await serviceClient().from("curator_audit").select("id, action, actor, before, after, reason, created_at")
+    .eq("entity_type", "product").eq("entity_id", id)
+    .order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (error) throw error;
+  return data || [];
 }

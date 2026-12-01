@@ -81,6 +81,7 @@ export type RecentlyAddedProduct = {
 };
 
 export type RecentlyAddedProductDetail = RecentlyAddedProduct & {
+  brandId: string;
   shortDescription: string | null;
   rawIngredientText: string | null;
   ingredients: {
@@ -91,4 +92,15 @@ export type RecentlyAddedProductDetail = RecentlyAddedProduct & {
     rating: string | null;
     functions: string[] | null;
   }[];
+};
+
+export type Brand = { id: string; name: string };
+export type ProductAudit = {
+  id: string;
+  action: string;
+  actor: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  reason: string | null;
+  created_at: string;
 };

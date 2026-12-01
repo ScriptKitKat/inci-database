@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { reviseProductIngredientsAction, unpublishProductAction } from "@/app/actions";
+import { republishProductAction, reviseProductIngredientsAction, unpublishProductAction } from "@/app/actions";
 import type { RecentlyAddedProductDetail } from "@/lib/types";
 import { IngredientDialog } from "./IngredientDialog";
 
@@ -24,16 +24,17 @@ export function RecentProductActions({ product }: { product: RecentlyAddedProduc
     setRows(next);
   }
 
-  async function save(kind: "hide" | "revise") {
+  async function save(kind: "hide" | "revise" | "republish") {
     setBusy(true); setError(""); setMessage("");
     try {
       const result = kind === "hide"
         ? await unpublishProductAction(product.id, reason)
+        : kind === "republish" ? await republishProductAction(product.id, reason)
         : await reviseProductIngredientsAction(product.id, rows.map((row) => row.ingredientId));
       if (!result.ok) { setError(result.error || "Could not save product."); return; }
-      if (kind === "hide") setPublished(false);
+      if (kind !== "revise") { setPublished(kind === "republish"); setReason(""); setConfirmed(false); }
       else setEditing(false);
-      setMessage(kind === "hide" ? "Product pulled back and hidden from the app." : "Ingredients saved.");
+      setMessage(kind === "republish" ? "Product republished in the app." : kind === "hide" ? "Product pulled back and hidden from the app." : "Ingredients saved.");
       router.refresh();
     } catch {
       setError("Could not save product. Try again.");
@@ -74,11 +75,11 @@ export function RecentProductActions({ product }: { product: RecentlyAddedProduc
     <section><h2>Original submitted label</h2>
       <p>{product.rawIngredientText?.trim() ? product.rawIngredientText : "No submitted ingredient label text is available."}</p>
     </section>
-    {published && <section><fieldset disabled={busy}>
-      <legend>Pull back product</legend>
-      <label>Pull-back reason (at least 10 characters)<textarea value={reason} onChange={(event) => { setReason(event.target.value); setConfirmed(false); }} /></label>
-      <label className="confirm-hide"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />Confirm hiding this product from the app</label>
-      <button className="danger" disabled={!confirmed || reason.trim().length < 10} onClick={() => save("hide")}>Pull back</button>
-    </fieldset></section>}
+    <section><fieldset disabled={busy}>
+      <legend>{published ? "Pull back product" : "Republish product"}</legend>
+      <label>{published ? "Pull-back" : "Republish"} reason (at least 10 characters)<textarea value={reason} onChange={(event) => { setReason(event.target.value); setConfirmed(false); }} /></label>
+      <label className="confirm-hide"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />{published ? "Confirm hiding this product from the app" : "Confirm publishing this product in the app"}</label>
+      <button className="danger" disabled={!confirmed || reason.trim().length < 10} onClick={() => save(published ? "hide" : "republish")}>{published ? "Pull back" : "Republish"}</button>
+    </fieldset></section>
   </div>;
 }

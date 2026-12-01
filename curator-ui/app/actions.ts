@@ -221,6 +221,7 @@ export async function unpublishProductAction(id: string, reason: string): Promis
     p_product_id: id, p_reason: reason.trim(), p_actor: session.displayName,
   });
   if (error) return { ok: false, error: error.message };
+  revalidatePath("/products");
   revalidatePath("/products/recent");
   revalidatePath(`/products/recent/${id}`);
   return { ok: true };
@@ -232,6 +233,7 @@ export async function reviseProductIngredientsAction(id: string, ingredientIds: 
     p_product_id: id, p_ingredient_ids: ingredientIds, p_actor: session.displayName,
   });
   if (error) return { ok: false, error: error.message };
+  revalidatePath("/products");
   revalidatePath("/products/recent");
   revalidatePath(`/products/recent/${id}`);
   return { ok: true };
@@ -247,4 +249,30 @@ export async function addIngredientFunctionAction(
   revalidatePath("/");
   revalidatePath(`/ingredients/${id}`);
   return { ok: true, function: data };
+}
+
+export async function republishProductAction(id: string, reason: string): Promise<Result> {
+  const session = await requireCuratorSession();
+  if (reason.trim().length < 10) return { ok: false, error: "Enter at least 10 characters." };
+  const { error } = await serviceClient().rpc("republish_product", {
+    p_product_id: id, p_reason: reason.trim(), p_actor: session.displayName,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/products");
+  revalidatePath("/products/recent");
+  revalidatePath(`/products/recent/${id}`);
+  return { ok: true };
+}
+
+export async function updateProductDetailsAction(id: string, details: { name: string; brandId: string; shortDescription: string }): Promise<Result> {
+  const session = await requireCuratorSession();
+  const { error } = await serviceClient().rpc("update_product_details", {
+    p_product_id: id, p_name: details.name.trim(), p_brand_id: details.brandId,
+    p_short_description: details.shortDescription.trim() || null, p_actor: session.displayName,
+  });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/products");
+  revalidatePath("/products/recent");
+  revalidatePath(`/products/recent/${id}`);
+  return { ok: true };
 }
