@@ -1,14 +1,25 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import IngredientPage from "./page";
+import { getIngredientWorkspace } from "@/lib/ingredient-workspace-data";
 import { getIngredientReviewDetail } from "@/lib/data";
 vi.mock("@/lib/data", () => ({ getIngredientReviewDetail: vi.fn() }));
 vi.mock("@/components/IngredientReviewForm", () => ({ IngredientReviewForm: () => <div>Curator edits</div> }));
+vi.mock("@/lib/ingredient-workspace-data", () => ({ getIngredientWorkspace: vi.fn() }));
+vi.mock("@/components/IngredientWorkspaceEditor", () => ({ IngredientWorkspaceEditor: () => <div>Ingredient workspace</div> }));
+vi.mocked(getIngredientWorkspace).mockResolvedValue({ ingredient: { id: "one", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], history: [] });
 afterEach(cleanup);
 describe("IngredientPage", () => {
+  it("renders the workspace for an ingredient without a review", async () => {
+    vi.mocked(getIngredientReviewDetail).mockResolvedValue({ pendingReview: false, ingredient: { id: "one", inci_name: "Wax" }, reason: null, proposal: null, information: null, writeup: null, allowedFunctions: [] });
+    render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
+    expect(screen.getByText("Ingredient workspace")).toBeTruthy();
+    expect(screen.queryByText("Curator edits")).toBeNull();
+    expect(screen.queryByText("Model proposal")).toBeNull();
+  });
   it("shows missing context and proposal clearly", async () => {
     vi.mocked(getIngredientReviewDetail).mockResolvedValue({
-      ingredient: { id: "one", inci_name: "Synthetic Wax" }, reason: "enrichment_confidence_below_threshold",
+      pendingReview: true, ingredient: { id: "one", inci_name: "Synthetic Wax" }, reason: "enrichment_confidence_below_threshold",
       information: null, proposal: null, writeup: null, allowedFunctions: [],
     });
     render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
@@ -17,11 +28,11 @@ describe("IngredientPage", () => {
     expect(screen.getByText("enrichment confidence below threshold")).toBeTruthy();
     expect(screen.getByText("No ingredient information or CosIng context available.")).toBeTruthy();
     expect(screen.getByText("No model proposal was stored for this review.")).toBeTruthy();
-    expect(screen.getByRole("link").getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: "← Review queue" }).getAttribute("href")).toBe("/");
   });
   it("shows stored proposal fields, draft status, and malformed values safely", async () => {
     vi.mocked(getIngredientReviewDetail).mockResolvedValue({
-      ingredient: { id: "one", inci_name: "Iron Oxides" }, reason: "invalid_enrichment_result",
+      pendingReview: true, ingredient: { id: "one", inci_name: "Iron Oxides" }, reason: "invalid_enrichment_result",
       proposal: { rating: 5, functions: { invalid: true }, quick_facts: ["Proposed fact"], summary: "Proposed summary", details: "Proposed details", confidence: 0.2, rationale: "Uncertain" },
       information: { rating: "neutral", functions: ["colorant_opacifying"], cosing_information: { description: "Pigment" } },
       writeup: { quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details", editorial_metadata: { status: "draft" } },

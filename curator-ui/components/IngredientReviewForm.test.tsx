@@ -14,7 +14,7 @@ vi.mock("@/app/actions", () => ({
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 const detail: IngredientReviewDetail = {
-  ingredient: { id: "one", inci_name: "Wax" }, reason: "low", allowedFunctions: ["humectant", "emollient", "colorant_opacifying"],
+  pendingReview: true, ingredient: { id: "one", inci_name: "Wax" }, reason: "low", allowedFunctions: ["humectant", "emollient", "colorant_opacifying"],
   proposal: { rating: "wowza", functions: ["emollient"], quick_facts: [], summary: "Proposed", details: null },
   information: { rating: "neutral", functions: ["humectant"] },
   writeup: { quick_facts: ["Draft fact"], summary: "Draft summary", details: "Draft details", editorial_metadata: { status: "draft" } },

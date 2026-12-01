@@ -1,3 +1,6 @@
+import { getIngredientWorkspace } from "@/lib/ingredient-workspace-data";
+import { IngredientWorkspaceEditor } from "@/components/IngredientWorkspaceEditor";
+import { ProductHistory } from "@/components/ProductHistory";
 import Link from "next/link";
 import { getIngredientReviewDetail } from "@/lib/data";
 import { triggerLabel } from "@/lib/review";
@@ -21,12 +24,13 @@ function ReviewFields({ fields }: { fields: Record<string, unknown> }) {
 
 export default async function IngredientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const detail = await getIngredientReviewDetail(id);
+  const [detail, workspace] = await Promise.all([getIngredientReviewDetail(id), getIngredientWorkspace(id)]);
   return <main className="page-shell detail-page ingredient-review">
     <Link className="back" href="/">← Review queue</Link>
-    <p className="eyebrow">{triggerLabel(detail.reason)}</p>
+    <Link className="back" href="/ingredients">← Ingredients</Link>
+    {detail.pendingReview && <p className="eyebrow">{triggerLabel(detail.reason)}</p>}
     <h1>{detail.ingredient.inci_name}</h1>
-    <section>
+    {detail.pendingReview && <><section>
       <h2>Ingredient context</h2>
       {detail.information ? <dl className="meta-grid">
         <div><dt>CosIng</dt><dd>{Object.keys(detail.information.cosing_information || {}).length
@@ -42,10 +46,13 @@ export default async function IngredientPage({ params }: { params: Promise<{ id:
         </dl>
       </> : <p>No model proposal was stored for this review.</p>}
     </section>
+    </>}
     <section><h2>Current draft</h2>
       <ReviewFields fields={{ ...detail.information, ...detail.writeup }} />
       <p>Editorial status: {String(detail.writeup?.editorial_metadata.status || "Not set")}</p>
     </section>
-    <IngredientReviewForm detail={detail} />
+    {detail.pendingReview && <IngredientReviewForm detail={detail} />}
+    <IngredientWorkspaceEditor key={JSON.stringify(workspace) + JSON.stringify(detail)} workspace={workspace} detail={detail} />
+    <ProductHistory history={workspace.history} entity="ingredient" />
   </main>;
 }

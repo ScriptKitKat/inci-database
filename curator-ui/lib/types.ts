@@ -57,6 +57,7 @@ export type IngredientReviewFields = {
 };
 
 export type IngredientReviewDetail = {
+  pendingReview: boolean;
   ingredient: { id: string; inci_name: string };
   reason: string | null;
   proposal: Record<string, unknown> | null;
@@ -103,4 +104,11 @@ export type ProductAudit = {
   after: Record<string, unknown>;
   reason: string | null;
   created_at: string;
+};
+
+export type IngredientWorkspace = {
+  ingredient: { id: string; inci_name: string; slug: string; retired: boolean; retired_reason: string | null; retired_at: string | null };
+  aliases: { alias: string; alias_type: string; language: string }[];
+  products: { id: string; name: string; published: boolean }[];
+  history: ProductAudit[];
 };

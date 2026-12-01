@@ -3,3 +3,5 @@ node_modules
 .env.local
 test-results
 playwright-report
+
+tsconfig.tsbuildinfo

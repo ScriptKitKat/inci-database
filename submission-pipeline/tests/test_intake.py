@@ -279,3 +279,24 @@ def test_pubchem_cannot_resolve_an_existing_catalog_row(fake_db, fake_matcher):
         )
         is None
     )
+
+
+def test_empty_match_rpc_keeps_intake_and_authoritative_token_unresolved(monkeypatch):
+    from types import SimpleNamespace
+
+    from submission_pipeline import matching
+
+    catalog = SimpleNamespace(
+        rpc=lambda *_: SimpleNamespace(execute=lambda: SimpleNamespace(data=[]))
+    )
+    monkeypatch.setattr(matching.db, "client", lambda: catalog)
+    monkeypatch.setattr(matching, "remote_client", lambda: None)
+    token = intake._build_token_row("submission", 1, "Retired Ingredient")
+    assert token["resolution"] == "unresolved"
+    assert token["matched_ingredient_id"] is None
+    assert token["match_type"] is None
+    assert token["match_confidence"] is None
+    assert intake._deterministic_ingredient(
+        [Evidence(source="cosing", found=True, canonical="Retired Ingredient")],
+        "Retired Ingredient",
+    ) is None

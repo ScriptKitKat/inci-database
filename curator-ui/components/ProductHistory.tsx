@@ -12,10 +12,10 @@ function Snapshot({ value }: { value: Record<string, unknown> }) {
   </div>)}</dl>;
 }
 
-export function ProductHistory({ history }: { history: ProductAudit[] }) {
+export function ProductHistory({ history, entity = "product" }: { history: ProductAudit[]; entity?: "product" | "ingredient" }) {
   return <section><h2>History</h2>{history.length ? <ol>{history.map((audit) => <li key={audit.id}>
     <p><time dateTime={audit.created_at}>{new Date(audit.created_at).toLocaleString()}</time> · {audit.actor} · {labels[audit.action] || audit.action}</p>
     {audit.reason && <p>{audit.reason}</p>}
     <h3>Before</h3><Snapshot value={audit.before} /><h3>After</h3><Snapshot value={audit.after} />
-  </li>)}</ol> : <p>No product history yet.</p>}</section>;
+  </li>)}</ol> : <p>No {entity} history yet.</p>}</section>;
 }

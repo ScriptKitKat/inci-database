@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { republishProductAction, reviseProductIngredientsAction, unpublishProductAction } from "@/app/actions";
@@ -52,7 +53,7 @@ export function RecentProductActions({ product }: { product: RecentlyAddedProduc
       {product.ingredients.length ? <div className="table-wrap"><table>
         <thead><tr><th>#</th><th>Ingredient</th><th>Rating</th><th>Functions</th></tr></thead>
         <tbody>{product.ingredients.map((ingredient) => <tr key={ingredient.id}>
-          <td>{ingredient.position}</td><td>{ingredient.name}</td><td>{ingredient.rating || "—"}</td><td>{ingredient.functions?.join(", ") || "—"}</td>
+          <td>{ingredient.position}</td><td><Link href={`/ingredients/${ingredient.ingredientId}`}>{ingredient.name}</Link></td><td>{ingredient.rating || "—"}</td><td>{ingredient.functions?.join(", ") || "—"}</td>
         </tr>)}</tbody>
       </table></div> : <p>No stored ingredients available.</p>}
     </> : <fieldset disabled={busy}>
