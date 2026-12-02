@@ -35,9 +35,39 @@ it("restores retired ingredients with reason and confirmation", async () => {
   fireEvent.click(screen.getByLabelText("Confirm restoring this ingredient")); fireEvent.click(screen.getByRole("button", { name: "Restore" })); await saved();
   expect(mocks.edit).toHaveBeenCalledWith("i1", { kind: "restore", reason: "Corrected ingredient" });
 });
-it("edits name and slug independently", async () => {
-  open(); fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "New Wax" } }); fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "new-wax" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save name and slug" })); await saved(); expect(mocks.edit).toHaveBeenCalledWith("i1", { kind: "rename", name: "New Wax", slug: "new-wax" });
+it("requires an unselected keep or drop choice for a trimmed name change", () => {
+  open(); const button = screen.getByRole("button", { name: "Save name and slug" });
+  fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: " Wax " } }); expect(button).toBeEnabled();
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "New Wax" } }); expect(button).toBeDisabled();
+  for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
+  fireEvent.click(button); expect(mocks.edit).not.toHaveBeenCalled();
+  fireEvent.submit(button.closest("form")!); expect(mocks.edit).not.toHaveBeenCalled();
+});
+it.each([true, false])("sends the explicit keep choice %s and resets it on another name edit", async (keepPreviousName) => {
+  open(); fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "New Wax" } });
+  fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "new-wax" } });
+  fireEvent.click(screen.getByRole("radio", { name: keepPreviousName ? /Keep the old name/ : /Drop the old name/ }));
+  const button = screen.getByRole("button", { name: "Save name and slug" }); expect(button).toBeEnabled();
+  fireEvent.click(button); await saved();
+  expect(mocks.edit).toHaveBeenCalledWith("i1", { kind: "rename", name: "New Wax", slug: "new-wax", keepPreviousName });
+  fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "Other Wax" } }); expect(button).toBeDisabled();
+});
+it("saves a slug change without a keep or drop choice", async () => {
+  open(); fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "new-wax" } });
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save name and slug" })); await saved();
+  expect(mocks.edit).toHaveBeenCalledWith("i1", { kind: "rename", name: "Wax", slug: "new-wax" });
+});
+it("hides the choice after the saved workspace refreshes", async () => {
+  const view = render(<IngredientWorkspaceEditor key="wax" detail={detail} workspace={workspace} />);
+  fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "New Wax" } });
+  fireEvent.click(screen.getByRole("radio", { name: /Keep the old name/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save name and slug" })); await saved();
+  view.rerender(<IngredientWorkspaceEditor key="new-wax" detail={detail} workspace={{ ...workspace, ingredient: { ...workspace.ingredient, inci_name: "New Wax" } }} />);
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.change(screen.getByLabelText("INCI name"), { target: { value: "Other Wax" } });
+  for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
 });
 it("allows clearing rating and functions", async () => {
   open(); fireEvent.change(screen.getByLabelText("Workspace rating"), { target: { value: "" } }); fireEvent.click(screen.getByLabelText("humectant")); fireEvent.click(screen.getByRole("button", { name: "Save rating and functions" })); await saved();
