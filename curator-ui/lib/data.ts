@@ -256,7 +256,7 @@ export async function getProducts(pageValue: unknown = 1, search: unknown = "", 
 
 export async function getProductBrands(): Promise<Brand[]> {
   await requireCuratorSession();
-  const { data, error } = await serviceClient().from("brands").select("id, name").order("name");
+  const { data, error } = await serviceClient().from("brands").select("id, name").eq("retired", false).order("name");
   if (error) throw error;
   return data || [];
 }

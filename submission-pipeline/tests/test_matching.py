@@ -157,3 +157,24 @@ def test_remote_fallback_cannot_reactivate_a_locally_retired_ingredient(monkeypa
     monkeypatch.setattr(matching, "remote_client", lambda: remote)
     monkeypatch.setattr(matching.db, "sync_remote_catalog_ingredient", lambda _: ingredient_id)
     assert matching.match_token("Retired Ingredient") is None
+
+
+def test_merged_canonical_name_uses_local_survivor_alias_without_remote_fallback(monkeypatch):
+    survivor_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    local = Catalog(
+        {"Old INCI Name": [
+            {"ingredient_id": survivor_id, "match_type": "alias_exact", "confidence": 0.98}
+        ]}
+    )
+    remote = Mock()
+    monkeypatch.setattr(matching.db, "client", lambda: local)
+    monkeypatch.setattr(matching, "remote_client", remote)
+    sync = Mock()
+    monkeypatch.setattr(matching.db, "sync_remote_catalog_ingredient", sync)
+
+    result = matching.match_token("Old INCI Name")
+
+    assert str(result.ingredient_id) == survivor_id
+    assert result.match_type == "alias_exact"
+    remote.assert_not_called()
+    sync.assert_not_called()

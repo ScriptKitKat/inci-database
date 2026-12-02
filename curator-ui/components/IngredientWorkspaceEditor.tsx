@@ -56,8 +56,8 @@ export function IngredientWorkspaceEditor({ workspace, detail }: { workspace: In
         <label>Workspace rating<select value={rating} onChange={(event) => setRating(isIngredientRating(event.target.value) ? event.target.value : "")}>
           <option value="">Unrated</option>{ingredientRatings.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
         </select></label>
-        <div className="function-grid">{catalog.map((value) => <label key={value}>
-          <input type="checkbox" checked={functions.includes(value)} onChange={(event) => setFunctions((current) => event.target.checked ? [...current, value] : current.filter((f) => f !== value))} />{value.replaceAll("_", " ")}
+        <div className="function-grid">{[...new Set([...catalog, ...(detail.information?.functions || [])])].map((value) => <label key={value}>
+          <input type="checkbox" checked={functions.includes(value)} disabled={!catalog.includes(value) && !functions.includes(value)} onChange={(event) => setFunctions((current) => event.target.checked ? [...current, value] : current.filter((f) => f !== value))} />{value.replaceAll("_", " ")}{!catalog.includes(value) && " (retired)"}
         </label>)}</div>
         <div className="add-function"><label>New workspace function<input value={newFunction} onChange={(event) => setNewFunction(event.target.value)} /></label>
           <button type="button" disabled={!newFunction.trim()} onClick={() => run(async () => {
