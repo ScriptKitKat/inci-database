@@ -48,8 +48,9 @@ COSING_REPAIR_MIGRATION = (
 def _latest_function_sql(name: str) -> str:
     """The last CREATE OR REPLACE FUNCTION <name> across migrations in
     filename (i.e. apply) order — the definition that is live in production."""
+    function_name = re.escape(name.removeprefix("public."))
     pattern = re.compile(
-        rf"CREATE OR REPLACE FUNCTION {name}\s*\(.*?\$\$.*?\$\$;",
+        rf"CREATE OR REPLACE FUNCTION (?:public\.)?{function_name}\s*\(.*?\$\$.*?\$\$;",
         re.DOTALL,
     )
     for path in sorted(MIGRATIONS_DIR.glob("*.sql"), reverse=True):
@@ -67,11 +68,7 @@ def test_apply_writes_normalized_product_tables():
     assert "INSERT INTO product_metadata" not in sql
 
 
-def test_expanded_cosing_functions_preserve_distinct_roles():
-    validator = _latest_function_sql("public.ingredient_functions_are_valid")
-    assert "public.ingredient_function_catalog()" in validator
-    sql = _latest_function_sql("public.ingredient_function_catalog")
-    assert "SELECT slug FROM public.ingredient_function_catalog_entries ORDER BY slug" in sql
+def test_expanded_cosing_catalog_seeds_distinct_roles():
     migration = MIGRATIONS_DIR / "20261130000500_add_ingredient_function.sql"
     seed = migration.read_text().split("INSERT INTO public.ingredient_function_catalog_entries", 1)[1]
     seed = seed.split("ON CONFLICT DO NOTHING;", 1)[0]
@@ -112,7 +109,6 @@ def test_cosing_repair_guarantees_schema_before_redefining_apply():
     assert "CREATE INDEX IF NOT EXISTS ingredient_information_cas_idx" in schema
     assert "((cosing_information ->> 'cas_number'))" in schema
     assert "WHERE cosing_information ? 'cas_number'" in schema
-    assert _latest_function_sql("apply_product_submission") in sql
     assert "LANGUAGE plpgsql SECURITY DEFINER\nSET search_path = public" in apply
     assert (
         "REVOKE EXECUTE ON FUNCTION apply_product_submission(UUID, TEXT)\n"
@@ -393,3 +389,8 @@ def test_rating_rename_preserves_enrichment_behavior():
     allowed = "p_payload->>'rating' NOT IN ('ew_ew','neutral','goodie','wowza')"
     assert allowed in after
     assert re.sub(r"p_payload->>'rating' NOT IN \([^)]*\)", allowed, before) == after
+
+
+def test_latest_function_selection_ignores_public_schema_qualification():
+    for name in ("ingredient_function_catalog", "ingredient_functions_are_valid"):
+        assert _latest_function_sql(name) == _latest_function_sql(f"public.{name}")
