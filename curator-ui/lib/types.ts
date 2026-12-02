@@ -105,10 +105,13 @@ export type ProductAudit = {
   reason: string | null;
   created_at: string;
 };
+export type UndoChangeLine = { field: string; current: unknown; restored: unknown };
+export type UndoPlan = { audit_id: string; ok: boolean; error: string | null; changes: UndoChangeLine[] };
+export type HistoryEntry = ProductAudit & { undoes_id: string | null; undo: UndoPlan };
 
 export type IngredientWorkspace = {
   ingredient: { id: string; inci_name: string; slug: string; retired: boolean; retired_reason: string | null; retired_at: string | null };
   aliases: { alias: string; alias_type: string; language: string }[];
   products: { id: string; name: string; published: boolean }[];
-  history: ProductAudit[];
+  history: HistoryEntry[];
 };

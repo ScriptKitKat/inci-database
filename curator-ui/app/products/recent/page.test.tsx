@@ -5,6 +5,7 @@ import RecentProductPage from "./[id]/page";
 import { getRecentlyAddedProductDetail, getRecentlyAddedProducts } from "@/lib/data";
 
 vi.mock("@/lib/data", () => ({ getProductBrands: vi.fn().mockResolvedValue([]), getProductHistory: vi.fn().mockResolvedValue([]), getRecentlyAddedProducts: vi.fn(), getRecentlyAddedProductDetail: vi.fn() }));
+vi.mock("@/app/undo-actions", () => ({ undoChangeAction: vi.fn() }));
 afterEach(cleanup);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/actions", () => ({ reviseProductIngredientsAction: vi.fn(), unpublishProductAction: vi.fn() }));

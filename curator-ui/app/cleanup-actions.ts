@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { requireCuratorSession } from "@/lib/auth";
+import { refreshCuratorPages } from "@/lib/refresh-curator";
 import { serviceClient } from "@/lib/supabase";
 import { validCuratorReason, type CleanupPreview, type CleanupRequest } from "@/lib/curator-cleanup";
 
@@ -13,12 +13,6 @@ export async function previewCleanupAction(request: CleanupRequest): Promise<{ o
   return error ? { ok: false, error: error.message } : { ok: true, preview: data as CleanupPreview };
 }
 
-function refreshCleanup() {
-  for (const path of ["/", "/ingredients", "/functions", "/brands", "/products", "/products/recent"]) revalidatePath(path);
-  revalidatePath("/ingredients/[id]", "page");
-  revalidatePath("/products/recent/[id]", "page");
-}
-
 export async function applyCleanupAction(request: CleanupRequest, reason: string, confirmed: boolean, expected: CleanupPreview | null): Promise<{ ok: boolean; error?: string }> {
   const session = await requireCuratorSession();
   if (!validCuratorReason(reason)) return { ok: false, error: "Enter at least 10 characters." };
@@ -27,7 +21,7 @@ export async function applyCleanupAction(request: CleanupRequest, reason: string
   const fields = request.kind === "function" ? { p_source: request.source, ...(["rename", "merge"].includes(request.operation) ? { p_target: request.target.trim() } : {}) } : { p_source: request.source, p_target: request.target };
   const { error } = await serviceClient().rpc(rpc, { ...fields, p_actor: session.displayName, p_reason: reason.trim(), p_expected: expected });
   if (error) return { ok: false, error: error.message };
-  refreshCleanup();
+  refreshCuratorPages();
   return { ok: true };
 }
 
@@ -37,7 +31,7 @@ export async function updateBrandAction(id: string, name: string, slug: string, 
   if (!confirmed) return { ok: false, error: "Confirm the brand edit first." };
   const { error } = await serviceClient().rpc("update_brand", { p_id: id, p_name: name.trim(), p_slug: slug.trim(), p_actor: session.displayName, p_reason: reason.trim() });
   if (error) return { ok: false, error: error.message };
-  refreshCleanup();
+  refreshCuratorPages();
   return { ok: true };
 }
 

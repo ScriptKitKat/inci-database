@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getProductBrands, getProductHistory, getProducts } from "./data";
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), from: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ requireCuratorSession: mocks.session }));
 vi.mock("@/lib/supabase", () => ({ serviceClient: mocks.client }));
@@ -21,7 +21,8 @@ function setup(errorTable?: string, empty = false) {
   });
 }
 beforeEach(() => {
-  vi.resetAllMocks(); mocks.session.mockResolvedValue({}); mocks.client.mockReturnValue({ from: mocks.from }); setup();
+  vi.resetAllMocks(); mocks.session.mockResolvedValue({}); mocks.client.mockReturnValue({ from: mocks.from, rpc: mocks.rpc }); setup();
+  mocks.rpc.mockResolvedValue({ data: [{ audit_id: "a1", ok: true, error: null, changes: [] }], error: null });
 });
 
 it("pages all catalog products, searches product and matching brand IDs, and filters publication", async () => {
@@ -59,12 +60,13 @@ it("lists existing brands alphabetically", async () => {
   expect(calls).toHaveBeenCalledWith("brands", "order", "name");
   expect(calls).toHaveBeenCalledWith("brands", "eq", "retired", false);
 });
-it("loads only the requested product history newest first with a stable order", async () => {
-  expect(await getProductHistory("p1")).toEqual([{ id: "a1", action: "republish" }]);
+it("loads only the requested product history newest first in audit order with undo plans", async () => {
+  expect(await getProductHistory("p1")).toEqual([{ id: "a1", action: "republish", undo: { audit_id: "a1", ok: true, error: null, changes: [] } }]);
+  expect(calls).toHaveBeenCalledWith("curator_audit", "select", "id, action, actor, before, after, reason, created_at, undoes_id");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_type", "product");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_id", "p1");
-  expect(calls).toHaveBeenCalledWith("curator_audit", "order", "created_at", { ascending: false });
-  expect(calls).toHaveBeenCalledWith("curator_audit", "order", "id", { ascending: false });
+  expect(calls).toHaveBeenCalledWith("curator_audit", "order", "seq", { ascending: false });
+  expect(mocks.rpc).toHaveBeenCalledWith("preview_curator_undo", { p_audit_ids: ["a1"] });
 });
 const loads = [() => getProducts(), () => getProductBrands(), () => getProductHistory("p1")];
 it.each(loads)("requires session before any data query %s", async (load) => {

@@ -2,23 +2,24 @@ import "server-only";
 import { requireCuratorSession } from "@/lib/auth";
 import { serviceClient } from "@/lib/supabase";
 import type { CatalogBrand, CatalogFunction } from "@/lib/curator-cleanup";
-import type { ProductAudit } from "@/lib/types";
+import { historyColumns, withUndoPlans } from "@/lib/history-data";
 
 export async function getCleanupCatalog(kind: "brand" | "ingredient_function") {
   await requireCuratorSession();
   const db = serviceClient();
-  const history = await db.from("curator_audit").select("id, entity_id, action, actor, before, after, reason, created_at").eq("entity_type", kind).order("created_at", { ascending: false }).order("id", { ascending: false });
-  if (history.error) throw history.error;
+  const result = await db.from("curator_audit").select(`entity_id, ${historyColumns}`).eq("entity_type", kind).order("seq", { ascending: false });
+  if (result.error) throw result.error;
+  const history = await withUndoPlans(result.data || []);
   if (kind === "brand") {
-    const result = await db.from("brands").select("id, name, slug, retired, merged_into_id, products(count)").order("name");
-    if (result.error) throw result.error;
-    const brands: CatalogBrand[] = (result.data || []).map((b) => ({ ...b, usage: b.products[0]?.count || 0 }));
-    return { brands, functions: [] as CatalogFunction[], history: (history.data || []) as (ProductAudit & { entity_id: string })[] };
+    const brandRows = await db.from("brands").select("id, name, slug, retired, merged_into_id, products(count)").order("name");
+    if (brandRows.error) throw brandRows.error;
+    const brands: CatalogBrand[] = (brandRows.data || []).map((b) => ({ ...b, usage: b.products[0]?.count || 0 }));
+    return { brands, functions: [] as CatalogFunction[], history };
   }
   const { data, error } = await db.rpc("curator_function_catalog");
   if (error) throw error;
   const functions = (data || []) as CatalogFunction[];
-  return { functions, brands: [] as CatalogBrand[], history: (history.data || []) as (ProductAudit & { entity_id: string })[] };
+  return { functions, brands: [] as CatalogBrand[], history };
 }
 
 export async function getMergedIngredient(id: string) {

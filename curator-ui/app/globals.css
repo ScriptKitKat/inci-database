@@ -19,6 +19,7 @@ h2 { font:600 1.35rem/1.2 Georgia,serif; }
 .lede,.reason { color:var(--muted); }
 .filters { justify-content:flex-start; margin:2.5rem 0 1.25rem; padding-block:1rem; border-block:1px solid var(--line); }
 label { display:grid; gap:.35rem; font-size:var(--scan); font-weight:650; color:#414541; }
+label input,label select,label textarea { font-weight:400; }
 input,select,textarea { min-width:12rem; padding:.55rem .65rem; border:1px solid #aaa; border-radius:3px; background:white; color:var(--ink); }
 textarea { min-height:7rem; resize:vertical; }
 .table-wrap { overflow-x:auto; border-top:1px solid var(--ink); }
@@ -96,3 +97,24 @@ code { font-family:"SFMono-Regular",Consolas,monospace; font-size:.85em; }
 .cleanup-editor section { overflow-wrap:anywhere; }
 .cleanup-catalog details { border-bottom:1px solid var(--line); padding:1rem 0; }
 .cleanup-catalog summary { cursor:pointer; }
+.bulk-checkbox,.undo-change input[type="checkbox"],.bulk-panel input[type="checkbox"] { min-width:0; width:1.1rem; height:1.1rem; margin:0; padding:0; accent-color:var(--accent); }
+.select-cell { width:2.5rem; }
+.bulk-panel fieldset,.undo-change fieldset { min-width:0; border:1px solid var(--line); padding:1rem; margin:1rem 0; display:grid; gap:1rem; justify-items:start; }
+.bulk-panel section,.undo-change section { overflow-wrap:anywhere; justify-self:stretch; }
+.bulk-panel .confirm-change,.undo-change .confirm-change,.bulk-select-all { display:flex; align-items:center; gap:.5rem; }
+.bulk-fields { display:flex; flex-wrap:wrap; align-items:flex-start; gap:1rem; justify-self:stretch; }
+.bulk-fields label:last-child { flex:1; min-width:min(100%,18rem); }
+.bulk-fields textarea { width:100%; min-height:4.5rem; }
+.bulk-row { display:flex; align-items:flex-start; gap:.75rem; border-bottom:1px solid var(--line); }
+.bulk-row .bulk-checkbox { margin-top:1.2rem; flex-shrink:0; }
+.bulk-row details { flex:1; min-width:0; border-bottom:0; }
+.bulk-select-all { margin:.5rem 0; }
+.undo-change { margin:.5rem 0 1.5rem; }
+.undo-change textarea { width:100%; min-height:4.5rem; }
+.undo-blocked { margin:.35rem 0 0; color:var(--muted); font-size:var(--scan); }
+.undo-lines { display:grid; gap:.5rem; margin:0; }
+.undo-actions { display:flex; gap:.5rem; }
+.history ol { padding-left:2.25rem; }
+.history li { padding-bottom:.5rem; border-bottom:1px solid var(--line); margin-bottom:1rem; }
+.bulk-summary { display:flex; align-items:center; gap:.75rem; }
+.bulk-summary p { margin:0; }

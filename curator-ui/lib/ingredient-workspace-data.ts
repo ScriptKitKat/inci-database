@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireCuratorSession } from "@/lib/auth";
 import { serviceClient } from "@/lib/supabase";
 import { productPage } from "@/lib/product-source";
+import { historyColumns, withUndoPlans } from "@/lib/history-data";
 import type { IngredientWorkspace } from "@/lib/types";
 
 export async function getIngredients(pageValue: unknown = 1, search: unknown = "", stateValue: unknown = "all") {
@@ -29,10 +30,9 @@ export async function getIngredientWorkspace(id: string): Promise<IngredientWork
     db.from("ingredient_aliases").select("alias, alias_type, language").eq("ingredient_id", id).order("alias").order("language"),
     db.from("product_ingredients").select("products!inner(id, name, published)").eq("ingredient_id", id)
       .returns<{ products: { id: string; name: string; published: boolean } }[]>(),
-    db.from("curator_audit").select("id, action, actor, before, after, reason, created_at").eq("entity_type", "ingredient").eq("entity_id", id)
-      .order("created_at", { ascending: false }).order("id", { ascending: false }),
+    db.from("curator_audit").select(historyColumns).eq("entity_type", "ingredient").eq("entity_id", id).order("seq", { ascending: false }),
   ]);
   for (const result of [aliases, usage, history]) if (result.error) throw result.error;
   const products = [...new Map((usage.data || []).map((row) => [row.products.id, row.products])).values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { ingredient: ingredient.data, aliases: aliases.data || [], products, history: history.data || [] };
+  return { ingredient: ingredient.data, aliases: aliases.data || [], products, history: await withUndoPlans(history.data || []) };
 }
