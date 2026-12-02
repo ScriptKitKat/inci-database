@@ -1,3 +1,6 @@
+import { getMergedIngredient } from "@/lib/cleanup-data";
+vi.mock("@/lib/cleanup-data", () => ({ getMergedIngredient: vi.fn().mockResolvedValue(null) }));
+vi.mock("@/components/IngredientMerge", () => ({ IngredientMerge: () => <div>Merge ingredient</div> }));
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import IngredientPage from "./page";
@@ -45,4 +48,12 @@ describe("IngredientPage", () => {
     expect(screen.getByText('{"invalid":true}')).toBeTruthy();
     expect(screen.getByText('{"description":"Pigment"}')).toBeTruthy();
   });
+});
+
+it("shows the survivor and hides edit controls on a merged source", async () => {
+  vi.mocked(getMergedIngredient).mockResolvedValueOnce({ id: "survivor", inci_name: "Surviving wax" });
+  vi.mocked(getIngredientReviewDetail).mockResolvedValue({ pendingReview: false, ingredient: { id: "one", inci_name: "Wax" }, reason: null, proposal: null, information: null, writeup: null, allowedFunctions: [] });
+  render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
+  expect(screen.getByRole("link", { name: "Surviving wax" }).getAttribute("href")).toBe("/ingredients/survivor");
+  expect(screen.queryByText("Ingredient workspace")).toBeNull();
 });

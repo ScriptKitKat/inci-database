@@ -57,6 +57,7 @@ it("filters published products", async () => {
 it("lists existing brands alphabetically", async () => {
   expect(await getProductBrands()).toEqual([{ id: "b1", name: "Brand" }]);
   expect(calls).toHaveBeenCalledWith("brands", "order", "name");
+  expect(calls).toHaveBeenCalledWith("brands", "eq", "retired", false);
 });
 it("loads only the requested product history newest first with a stable order", async () => {
   expect(await getProductHistory("p1")).toEqual([{ id: "a1", action: "republish" }]);

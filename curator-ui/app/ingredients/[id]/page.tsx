@@ -1,3 +1,5 @@
+import { getMergedIngredient } from "@/lib/cleanup-data";
+import { IngredientMerge } from "@/components/IngredientMerge";
 import { getIngredientWorkspace } from "@/lib/ingredient-workspace-data";
 import { IngredientWorkspaceEditor } from "@/components/IngredientWorkspaceEditor";
 import { ProductHistory } from "@/components/ProductHistory";
@@ -24,7 +26,7 @@ function ReviewFields({ fields }: { fields: Record<string, unknown> }) {
 
 export default async function IngredientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [detail, workspace] = await Promise.all([getIngredientReviewDetail(id), getIngredientWorkspace(id)]);
+  const [detail, workspace, merged] = await Promise.all([getIngredientReviewDetail(id), getIngredientWorkspace(id), getMergedIngredient(id)]);
   return <main className="page-shell detail-page ingredient-review">
     <Link className="back" href="/">← Review queue</Link>
     <Link className="back" href="/ingredients">← Ingredients</Link>
@@ -52,7 +54,9 @@ export default async function IngredientPage({ params }: { params: Promise<{ id:
       <p>Editorial status: {String(detail.writeup?.editorial_metadata.status || "Not set")}</p>
     </section>
     {detail.pendingReview && <IngredientReviewForm detail={detail} />}
-    <IngredientWorkspaceEditor key={JSON.stringify(workspace) + JSON.stringify(detail)} workspace={workspace} detail={detail} />
+    {merged && <p>Merged into <Link href={`/ingredients/${merged.id}`}>{merged.inci_name}</Link></p>}
+    {!workspace.ingredient.retired && <IngredientMerge source={id} />}
+    {!merged && <IngredientWorkspaceEditor key={JSON.stringify(workspace) + JSON.stringify(detail)} workspace={workspace} detail={detail} />}
     <ProductHistory history={workspace.history} entity="ingredient" />
   </main>;
 }

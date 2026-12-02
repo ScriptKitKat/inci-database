@@ -92,3 +92,8 @@ it.each([false, true])("displays save failure and permits retry (%s)", async (th
   open(); fireEvent.click(screen.getByRole("button", { name: "Save name and slug" })); expect(await screen.findByRole("alert")).toBeTruthy();
   expect(mocks.refresh).not.toHaveBeenCalled(); expect(screen.getByRole("button", { name: "Save name and slug" })).toBeEnabled();
 });
+it("displays existing retired functions and prevents readding after removal", () => {
+  render(<IngredientWorkspaceEditor workspace={workspace} detail={{ ...detail, information: { rating: null, functions: ["old_slug"] }, allowedFunctions: ["humectant"] }} />);
+  const retired = screen.getByLabelText("old slug (retired)"); expect(retired).toBeChecked();
+  fireEvent.click(retired); expect(retired).not.toBeChecked(); expect(retired).toBeDisabled();
+});

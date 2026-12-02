@@ -69,10 +69,10 @@ export function IngredientReviewForm({ detail }: { detail: IngredientReviewDetai
     <fieldset className="function-options">
       <legend>Functions</legend>
       <div className="function-grid">
-        {allowedFunctions.map((value) => <label key={value} htmlFor={`${functionsId}-${value}`}>
-          <input id={`${functionsId}-${value}`} type="checkbox" value={value} checked={functions.includes(value)}
+        {[...new Set([...allowedFunctions, ...(detail.information?.functions || [])])].map((value) => <label key={value} htmlFor={`${functionsId}-${value}`}>
+          <input id={`${functionsId}-${value}`} type="checkbox" disabled={!allowedFunctions.includes(value) && !functions.includes(value)} value={value} checked={functions.includes(value)}
             onChange={(event) => setFunctions((current) => event.target.checked ? [...current, value] : current.filter((selected) => selected !== value))} />
-          {value.replaceAll("_", " ")}
+          {value.replaceAll("_", " ")}{!allowedFunctions.includes(value) && " (retired)"}
         </label>)}
       </div>
       <div className="add-function">
