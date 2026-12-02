@@ -36,6 +36,8 @@ SELECT (SELECT count(*) FROM public.products) AS products,
        (SELECT count(*) FROM public.brands) AS brands,
        (SELECT count(*) FROM public.ingredients) AS ingredients;
 
+ALTER TABLE public.skin_profiles RENAME TO saved_skin_profiles;
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"20000000-0000-0000-0000-000000000001","role":"authenticated"}';
 SELECT lives_ok($$ SELECT public.delete_my_account() $$, 'deletion works without skin_profiles');
@@ -50,15 +52,12 @@ SELECT lives_ok($$ SELECT public.delete_my_account() $$, 'profile table without 
 RESET ROLE;
 SELECT is_empty($$ SELECT id FROM auth.users WHERE id = '20000000-0000-0000-0000-000000000004' $$,
   'account is deleted despite profile column drift');
-DROP TABLE public.skin_profiles;
+ALTER TABLE public.skin_profiles RENAME TO drifted_skin_profiles;
+ALTER TABLE public.saved_skin_profiles RENAME TO skin_profiles;
 
-CREATE TABLE public.skin_profiles (
-  user_id UUID PRIMARY KEY REFERENCES auth.users(id),
-  first_name TEXT
-);
-INSERT INTO public.skin_profiles (user_id, first_name) VALUES
-  ('20000000-0000-0000-0000-000000000002', 'Delete'),
-  ('20000000-0000-0000-0000-000000000003', 'Keep');
+INSERT INTO public.skin_profiles (user_id, first_name, skin_type, sensitivity, age_bracket) VALUES
+  ('20000000-0000-0000-0000-000000000002', 'Delete', 'dry', 'not_sensitive', 'age_25_34'),
+  ('20000000-0000-0000-0000-000000000003', 'Keep', 'normal', 'not_sensitive', 'age_25_34');
 
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"20000000-0000-0000-0000-000000000002","role":"authenticated"}';
