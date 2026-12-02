@@ -227,7 +227,10 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION rename_ingredient(p_id UUID, p_inci_name TEXT, p_slug TEXT DEFAULT NULL, p_actor TEXT DEFAULT NULL)
+DROP FUNCTION IF EXISTS rename_ingredient(UUID, TEXT, TEXT, TEXT);
+DROP FUNCTION IF EXISTS rename_ingredient(UUID, TEXT, TEXT, TEXT, BOOLEAN);
+
+CREATE FUNCTION rename_ingredient(p_id UUID, p_inci_name TEXT, p_slug TEXT DEFAULT NULL, p_actor TEXT DEFAULT NULL, p_keep_previous_name BOOLEAN DEFAULT NULL)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE
@@ -245,6 +248,9 @@ BEGIN
   IF v_name = '' THEN RAISE EXCEPTION 'INCI name must not be blank'; END IF;
   IF EXISTS (SELECT 1 FROM ingredients WHERE id <> p_id AND (inci_name = v_name OR normalized_name = inci_normalize(v_name))) THEN
     RAISE EXCEPTION 'another ingredient already has this INCI name or normalized name';
+  END IF;
+  IF v_ingredient.inci_name <> v_name AND p_keep_previous_name IS NULL THEN
+    RAISE EXCEPTION 'choose whether to keep the previous INCI name as an alias';
   END IF;
   IF v_slug IS NULL THEN
     v_base := coalesce(nullif(trim(both '-' FROM regexp_replace(lower(v_name), '[^a-z0-9]+', '-', 'g')), ''), 'ingredient');
@@ -266,11 +272,11 @@ BEGIN
         || CASE WHEN v_attempt > 8 THEN '-' || v_attempt::text ELSE '' END;
     END;
   END LOOP;
-  IF v_ingredient.inci_name <> v_name THEN
+  IF v_ingredient.inci_name <> v_name AND p_keep_previous_name THEN
     PERFORM add_ingredient_alias(p_id, v_ingredient.inci_name, 'inci', 'en', p_actor);
   END IF;
   INSERT INTO curator_audit(entity_type, entity_id, action, actor, before, after, reason)
-    VALUES ('ingredient', p_id, 'rename', coalesce(p_actor, auth.uid()::text, 'service'), jsonb_build_object('inci_name', v_ingredient.inci_name, 'slug', v_ingredient.slug), jsonb_build_object('inci_name', v_name, 'slug', v_slug), NULL);
+    VALUES ('ingredient', p_id, 'rename', coalesce(p_actor, auth.uid()::text, 'service'), jsonb_build_object('inci_name', v_ingredient.inci_name, 'slug', v_ingredient.slug), jsonb_build_object('inci_name', v_name, 'slug', v_slug, 'keep_previous_name', CASE WHEN v_ingredient.inci_name <> v_name THEN p_keep_previous_name ELSE NULL END), NULL);
 END;
 $$;
 
@@ -292,7 +298,7 @@ GRANT EXECUTE ON FUNCTION add_ingredient_alias(UUID, TEXT, alias_type, TEXT, TEX
 REVOKE EXECUTE ON FUNCTION remove_ingredient_alias(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION remove_ingredient_alias(UUID, TEXT, TEXT, TEXT) TO service_role, authenticated;
 
-REVOKE EXECUTE ON FUNCTION rename_ingredient(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION rename_ingredient(UUID, TEXT, TEXT, TEXT) TO service_role, authenticated;
+REVOKE EXECUTE ON FUNCTION rename_ingredient(UUID, TEXT, TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION rename_ingredient(UUID, TEXT, TEXT, TEXT, BOOLEAN) TO service_role, authenticated;
 
 NOTIFY pgrst, 'reload schema';
