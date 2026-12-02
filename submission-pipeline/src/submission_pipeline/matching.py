@@ -57,6 +57,17 @@ def match_token(token: str) -> MatchResult | None:
                 .data
             )
             local_id = db.sync_remote_catalog_ingredient(ingredient)
+            local_ingredient = (
+                db.client()
+                .table("ingredients")
+                .select("retired")
+                .eq("id", local_id)
+                .single()
+                .execute()
+                .data
+            )
+            if local_ingredient["retired"]:
+                continue
             return MatchResult(
                 ingredient_id=UUID(local_id),
                 match_type=remote_match.match_type,

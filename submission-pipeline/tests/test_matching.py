@@ -9,7 +9,7 @@ from submission_pipeline import matching
 class Catalog:
     def __init__(self, match_rows, ingredient=None):
         self.match_rows = match_rows
-        self.ingredient = ingredient
+        self.ingredient = ingredient if ingredient is not None else {"retired": False}
 
     def rpc(self, name, params):
         assert name == "match_ingredient"
@@ -135,3 +135,25 @@ def test_parenthetical_common_name_can_resolve_to_exact_remote_inci(monkeypatch)
     assert str(result.ingredient_id) == ingredient_id
     assert result.match_type == "canonical_exact"
     sync_mock.assert_called_once()
+
+
+def test_no_rpc_rows_never_resolve_a_retired_catalog_token(monkeypatch):
+    monkeypatch.setattr(matching.db, "client", lambda: Catalog([]))
+    monkeypatch.setattr(matching, "remote_client", lambda: Catalog([]))
+    sync = Mock()
+    monkeypatch.setattr(matching.db, "sync_remote_catalog_ingredient", sync)
+    assert matching.match_token("Retired Ingredient") is None
+    sync.assert_not_called()
+
+
+def test_remote_fallback_cannot_reactivate_a_locally_retired_ingredient(monkeypatch):
+    ingredient_id = "01c3c5a5-0c55-4b55-a241-ca833039563f"
+    local = Catalog([], {"retired": True})
+    remote = Catalog(
+        [{"ingredient_id": ingredient_id, "match_type": "canonical_exact", "confidence": 1}],
+        {"id": ingredient_id, "inci_name": "Retired Ingredient", "slug": "retired"},
+    )
+    monkeypatch.setattr(matching.db, "client", lambda: local)
+    monkeypatch.setattr(matching, "remote_client", lambda: remote)
+    monkeypatch.setattr(matching.db, "sync_remote_catalog_ingredient", lambda _: ingredient_id)
+    assert matching.match_token("Retired Ingredient") is None

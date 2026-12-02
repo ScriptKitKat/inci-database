@@ -127,11 +127,12 @@ export async function getIngredientReviewDetail(id: string): Promise<IngredientR
   for (const result of [ingredient, queue, information, writeup, catalog]) {
     if (result.error) throw result.error;
   }
-  if (!ingredient.data || !queue.data) notFound();
+  if (!ingredient.data) notFound();
   return {
     ingredient: ingredient.data,
-    reason: queue.data.review_reason,
-    proposal: queue.data.proposal,
+    pendingReview: Boolean(queue.data),
+    reason: queue.data?.review_reason || null,
+    proposal: queue.data?.proposal || null,
     information: information.data,
     writeup: writeup.data,
     allowedFunctions: catalog.data,
