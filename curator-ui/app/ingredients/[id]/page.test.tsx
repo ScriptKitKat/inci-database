@@ -11,6 +11,8 @@ vi.mock("@/components/IngredientReviewForm", () => ({ IngredientReviewForm: () =
 vi.mock("@/lib/ingredient-workspace-data", () => ({ getIngredientWorkspace: vi.fn() }));
 vi.mock("@/components/IngredientWorkspaceEditor", () => ({ IngredientWorkspaceEditor: () => <div>Ingredient workspace</div> }));
 vi.mocked(getIngredientWorkspace).mockResolvedValue({ ingredient: { id: "one", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], history: [] });
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/undo-actions", () => ({ undoChangeAction: vi.fn() }));
 afterEach(cleanup);
 describe("IngredientPage", () => {
   it("renders the workspace for an ingredient without a review", async () => {

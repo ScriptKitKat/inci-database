@@ -1,5 +1,6 @@
 "use client";
 
+import { countLabel } from "@/lib/curator-changes";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { updateBrandAction } from "@/app/cleanup-actions";
@@ -15,7 +16,7 @@ export function BrandEditor({ entry, entries }: { entry: CatalogBrand; entries: 
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  return <section className="cleanup-editor"><h2>{entry.name}</h2><p>{entry.usage} products · {entry.retired ? "Merged" : "Active"}{entry.merged_into_id && ` into ${entries.find((b) => b.id === entry.merged_into_id)?.name || entry.merged_into_id}`}</p>
+  return <section className="cleanup-editor"><h2>{entry.name}</h2><p>{countLabel(entry.usage, "product")} · {entry.retired ? "Merged" : "Active"}{entry.merged_into_id && ` into ${entries.find((b) => b.id === entry.merged_into_id)?.name || entry.merged_into_id}`}</p>
     {!entry.retired && <><form onSubmit={async (event) => {
       event.preventDefault(); setBusy(true); setError("");
       try { const result = await updateBrandAction(entry.id, name, slug, reason, confirmed); if (!result.ok) setError(result.error || "Could not save brand."); else { setConfirmed(false); setReason(""); router.refresh(); } }

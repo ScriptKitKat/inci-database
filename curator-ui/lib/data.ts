@@ -2,9 +2,10 @@ import "server-only";
 import { notFound } from "next/navigation";
 import { requireCuratorSession } from "@/lib/auth";
 import { domainMatches, sourceHostname } from "@/lib/domains";
+import { historyColumns, withUndoPlans } from "@/lib/history-data";
 import { serviceClient } from "@/lib/supabase";
 import { classifyProductSource, productPage, type ProductSource } from "@/lib/product-source";
-import type { Brand, ProductAudit, RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
+import type { Brand, HistoryEntry, RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
 
 export async function getQueue() {
   await requireCuratorSession();
@@ -261,11 +262,10 @@ export async function getProductBrands(): Promise<Brand[]> {
   return data || [];
 }
 
-export async function getProductHistory(id: string): Promise<ProductAudit[]> {
+export async function getProductHistory(id: string): Promise<HistoryEntry[]> {
   await requireCuratorSession();
-  const { data, error } = await serviceClient().from("curator_audit").select("id, action, actor, before, after, reason, created_at")
-    .eq("entity_type", "product").eq("entity_id", id)
-    .order("created_at", { ascending: false }).order("id", { ascending: false });
+  const { data, error } = await serviceClient().from("curator_audit").select(historyColumns)
+    .eq("entity_type", "product").eq("entity_id", id).order("seq", { ascending: false });
   if (error) throw error;
-  return data || [];
+  return withUndoPlans(data || []);
 }

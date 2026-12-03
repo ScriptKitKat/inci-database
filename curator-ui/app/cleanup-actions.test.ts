@@ -3,6 +3,7 @@ import { applyCleanupAction, previewCleanupAction, searchMergeIngredientsAction,
 import type { CleanupPreview, CleanupRequest } from "@/lib/curator-cleanup";
 
 const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), rpc: vi.fn(), from: vi.fn(), revalidate: vi.fn() }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ requireCuratorSession: mocks.session }));
 vi.mock("@/lib/supabase", () => ({ serviceClient: mocks.client }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));

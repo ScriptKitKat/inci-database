@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BulkActionPanel, BulkCheckbox, BulkSelectAll, BulkSelection } from "@/components/BulkSelection";
 import { CuratorNav } from "@/components/CuratorNav";
 import { getProducts } from "@/lib/data";
 
@@ -16,13 +17,17 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       </select></label>
       <button type="submit">Search</button>
     </form>
-    {products.length ? <div className="table-wrap"><table>
-      <thead><tr><th>Product</th><th>Brand</th><th>Added</th><th>Publication</th></tr></thead>
-      <tbody>{products.map((product) => <tr key={product.id}>
-        <td><Link href={`/products/recent/${product.id}`}>{product.name}</Link></td><td>{product.brand}</td>
-        <td>{new Date(product.addedAt).toLocaleString()}</td><td>{product.published ? "Published" : "Pulled back / not published"}</td>
-      </tr>)}</tbody>
-    </table></div> : <section className="empty"><h2>No products match.</h2></section>}
+    {products.length ? <BulkSelection key={pageLink(page)} items={products.map((product) => ({ id: product.id, label: product.name }))}>
+      <BulkActionPanel entity="product" />
+      <div className="table-wrap"><table>
+        <thead><tr><th className="select-cell"><BulkSelectAll label="Select all products on this page" /></th><th>Product</th><th>Brand</th><th>Added</th><th>Publication</th></tr></thead>
+        <tbody>{products.map((product) => <tr key={product.id}>
+          <td className="select-cell"><BulkCheckbox id={product.id} label={product.name} /></td>
+          <td><Link href={`/products/recent/${product.id}`}>{product.name}</Link></td><td>{product.brand}</td>
+          <td>{new Date(product.addedAt).toLocaleString()}</td><td>{product.published ? "Published" : "Pulled back / not published"}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </BulkSelection> : <section className="empty"><h2>No products match.</h2></section>}
     <nav className="filters" aria-label="Product pages">
       {page > 1 && <Link href={pageLink(page - 1)}>Previous page</Link>}<span>Page {page}</span>
       {hasNextPage && <Link href={pageLink(page + 1)}>Next page</Link>}

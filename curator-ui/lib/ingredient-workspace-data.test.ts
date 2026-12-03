@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { getIngredients, getIngredientWorkspace } from "./ingredient-workspace-data";
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), from: vi.fn(), notFound: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), client: vi.fn(), from: vi.fn(), rpc: vi.fn(), notFound: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ requireCuratorSession: mocks.session }));
 vi.mock("@/lib/supabase", () => ({ serviceClient: mocks.client }));
@@ -25,7 +25,8 @@ function setup(errorTable?: string, missing = false) {
   });
 }
 beforeEach(() => {
-  vi.resetAllMocks(); mocks.session.mockResolvedValue({}); mocks.client.mockReturnValue({ from: mocks.from });
+  vi.resetAllMocks(); mocks.session.mockResolvedValue({}); mocks.client.mockReturnValue({ from: mocks.from, rpc: mocks.rpc });
+  mocks.rpc.mockResolvedValue({ data: [{ audit_id: "a1", ok: false, error: "Merges cannot be undone.", changes: [] }], error: null });
   mocks.notFound.mockImplementation(() => { throw new Error("NOT_FOUND"); }); setup();
 });
 it("sanitizes INCI search, filters retired, and pages by 50", async () => {
@@ -43,11 +44,12 @@ it("filters active and defaults invalid query parameters", async () => {
 it("loads aliases, distinct used-in products, and ingredient-only history", async () => {
   const result = await getIngredientWorkspace("i1");
   expect(result.products).toEqual([{ id: "p1", name: "Serum", published: true }]);
-  expect(result.aliases).toHaveLength(1); expect(result.history).toEqual([{ id: "a1", action: "retire" }]);
+  expect(result.aliases).toHaveLength(1); expect(result.history).toEqual([{ id: "a1", action: "retire", undo: { audit_id: "a1", ok: false, error: "Merges cannot be undone.", changes: [] } }]);
   expect(calls).toHaveBeenCalledWith("product_ingredients", "eq", "ingredient_id", "i1");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_type", "ingredient");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_id", "i1");
-  expect(calls).toHaveBeenCalledWith("curator_audit", "order", "id", { ascending: false });
+  expect(calls).toHaveBeenCalledWith("curator_audit", "order", "seq", { ascending: false });
+  expect(mocks.rpc).toHaveBeenCalledWith("preview_curator_undo", { p_audit_ids: ["a1"] });
 });
 it("only returns notFound for missing ingredient IDs", async () => {
   setup(undefined, true); await expect(getIngredientWorkspace("missing")).rejects.toThrow("NOT_FOUND");
