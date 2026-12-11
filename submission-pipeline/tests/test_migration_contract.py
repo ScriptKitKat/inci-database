@@ -40,6 +40,7 @@ BATCH_MATCH_LIMIT_MIGRATION = MIGRATIONS_DIR / "20261125051301_limit_ingredient_
 CURATED_SEEDER_GRANTS_MIGRATION = MIGRATIONS_DIR / "20261125051302_curated_seeder_insert_grants.sql"
 CURATORS_RATE_LIMITS_MIGRATION = MIGRATIONS_DIR / "20261126210438_drop_curators_rate_limits.sql"
 SUBMIT_RPC_MIGRATION = MIGRATIONS_DIR / "20261127000100_submit_product_submission_rpc.sql"
+SCAN_PHOTOS_MIGRATION = MIGRATIONS_DIR / "20261211000100_scan_product_submission_photos.sql"
 COSING_REPAIR_MIGRATION = (
     MIGRATIONS_DIR / "20261128000200_restore_ingredient_cosing_information.sql"
 )
@@ -155,6 +156,23 @@ def test_end_users_submit_only_through_the_validated_rpc():
     assert "GRANT EXECUTE ON FUNCTION public.submit_product_submission(TEXT, TEXT, TEXT)\n  TO authenticated" in sql
     assert "GRANT INSERT" not in sql
     assert "verification" not in sql.split("GRANT SELECT", 1)[1]
+
+
+def test_scan_submissions_replace_the_three_argument_rpc_and_keep_photos_private():
+    sql = SCAN_PHOTOS_MIGRATION.read_text()
+    assert "DROP FUNCTION IF EXISTS public.submit_product_submission(TEXT, TEXT, TEXT);" in sql
+    assert sql.count("CREATE POLICY") == 1
+    assert "FOR INSERT TO authenticated" in sql
+    assert "GRANT EXECUTE ON FUNCTION public.submit_product_submission(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT)\n  TO authenticated;" in sql
+    assert "FROM PUBLIC, anon;" in sql
+    assert "ADD COLUMN IF NOT EXISTS source TEXT," in sql
+    assert "CHECK (source IN ('search', 'scan'))" in sql
+    rpc = _latest_function_sql("submit_product_submission")
+    assert "p_source              TEXT DEFAULT 'search'" in rpc
+    assert "o.owner_id = v_user::TEXT" in rpc
+    assert "AND label_photo_path IS NULL" in rpc
+    assert "'photos_attached'" in rpc
+    assert "jsonb_build_object('source', p_source)" in rpc
 
 
 def test_curator_resolution_clears_incompatible_stale_fields():
