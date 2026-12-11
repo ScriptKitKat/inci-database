@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(22);
+SELECT plan(23);
 
 INSERT INTO ingredients(id, inci_name, slug) VALUES
   ('60000000-0000-0000-0000-000000000001', 'Water', 'water'),
@@ -89,8 +89,13 @@ SELECT ok(
 );
 
 SELECT ok(
-  (SELECT match_tier FROM search_ingredients('niacinamid') LIMIT 1) = 8,
-  'fuzzy match has tier 8'
+  (SELECT match_tier FROM search_ingredients('niacinamid') LIMIT 1) = 3,
+  'prefix typo "niacinamid" matches Niacinamide at tier 3'
+);
+
+SELECT ok(
+  (SELECT match_tier FROM search_ingredients('niacnamide') LIMIT 1) = 8,
+  'true fuzzy typo "niacnamide" matches at tier 8'
 );
 
 SELECT is(
