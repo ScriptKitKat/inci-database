@@ -142,7 +142,7 @@ SELECT ('50000000-0000-0000-0000-00000001' || lpad(n::text,4,'0'))::uuid, 'Limit
 FROM generate_series(1,30) n;
 SET LOCAL ROLE service_role;
 SELECT is((SELECT count(*)::int FROM search_ingredients('Limitbound',0)),1,'search limit lower bound');
-SELECT is((SELECT count(*)::int FROM search_ingredients('Limitbound',100)),25,'search limit upper bound');
+SELECT is((SELECT count(*)::int FROM search_ingredients('Limitbound',100)),30,'search limit upper bound respects request up to 100');
 SELECT is((SELECT ingredient_id FROM match_ingredient('Qqvvactivecatalog')),'50000000-0000-0000-0000-000000000102'::uuid,'active canonical still matches');
 SELECT is((SELECT ingredient_id FROM match_ingredients_batch(ARRAY['Qqvvactivecatalog'])),'50000000-0000-0000-0000-000000000102'::uuid,'active batch still matches');
 RESET ROLE;
