@@ -180,7 +180,7 @@ SELECT is(apply_ingredient_enrichment('40000000-0000-0000-0000-000000000004',
 SELECT is((SELECT summary FROM ingredient_writeups WHERE ingredient_id =
   '40000000-0000-0000-0000-000000000004'), 'A humectant.', 'blank summary replaced');
 
-SELECT dblink_connect('enrichment_locker', 'host=supabase_db_inci-database dbname=postgres user=postgres password=postgres');
+SELECT dblink_connect('enrichment_locker', format('host=%s dbname=postgres user=postgres password=postgres', host(inet_server_addr())));
 SELECT dblink_exec('enrichment_locker', $$INSERT INTO ingredients (id, inci_name, slug)
   VALUES ('40000000-0000-0000-0000-000000000099', 'Enrichment Locked', 'enrichment-locked')$$);
 SELECT dblink_exec('enrichment_locker', $$INSERT INTO ingredient_enrichment_queue (ingredient_id)
