@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(36);
+SELECT plan(34);
 
 SELECT ok(has_function_privilege('authenticated', 'public.delete_my_account()', 'EXECUTE'),
   'authenticated can execute');
