@@ -39,6 +39,9 @@ function detail(position = 1): DetailData {
       status: "pending_human",
       verification: { verdict: "not_found" },
       created_at: new Date().toISOString(),
+      source: "search",
+      label_photo_path: null,
+      front_photo_path: null,
     },
     tokens: [{
       id: "token-1",

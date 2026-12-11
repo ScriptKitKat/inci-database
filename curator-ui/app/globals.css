@@ -55,7 +55,11 @@ code { font-family:"SFMono-Regular",Consolas,monospace; font-size:.85em; }
 .needs-review { box-shadow:inset 3px 0 #ba8a2d; background:#fffdf6; }
 .is-junk { opacity:.55; }
 .badges { display:flex; gap:.3rem; flex-wrap:wrap; max-width:20rem; }
-.badge { padding:.16rem .35rem; background:#efeee9; border:1px solid var(--line); }
+.badge { padding:.16rem .35rem; background:#efeee9; border:1px solid var(--line); font-size:var(--scan); white-space:nowrap; }
+.submission-photos { display:grid; grid-template-columns:repeat(2,minmax(0,16rem)); gap:1rem; margin:0 0 1.5rem; }
+.submission-photos figure { margin:0; }
+.submission-photos img { display:block; width:100%; height:auto; border:1px solid var(--line); }
+.submission-photos figcaption,.photo-missing { margin-top:.4rem; color:var(--muted); font-size:var(--scan); }
 .inline-action td { background:#eeeee8; padding:1rem 2rem; }
 .inline-action label { display:inline-grid; margin-right:1rem; }
 .inline-action p { margin:.5rem 0; color:var(--muted); }

@@ -1,4 +1,5 @@
 import { CuratorNav } from "@/components/CuratorNav";
+import { SubmissionSourceBadge } from "@/components/SubmissionSourceBadge";
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { requireCuratorSession } from "@/lib/auth";
@@ -38,7 +39,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
       </form>
       {filtered.length ? (
         <div className="table-wrap"><table><thead><tr><th>Brand</th><th>Product</th><th>Age</th><th>Trigger</th><th>Unresolved</th></tr></thead><tbody>
-          {filtered.map((row) => <tr key={row.id}><td><Link href={`/submissions/${row.id}`}>{row.brand_name}</Link></td><td>{row.product_name}</td><td>{age(row.created_at)}</td><td>{triggerLabel(row.trigger)}</td><td><span className="count">{row.unresolved}</span></td></tr>)}
+          {filtered.map((row) => <tr key={row.id}><td><Link href={`/submissions/${row.id}`}>{row.brand_name}</Link></td><td>{row.product_name} <SubmissionSourceBadge source={row.source} /></td><td>{age(row.created_at)}</td><td>{triggerLabel(row.trigger)}</td><td><span className="count">{row.unresolved}</span></td></tr>)}
         </tbody></table></div>
       ) : <section className="empty"><h2>{queue.length ? "No submissions match these filters." : "No submissions need review right now."}</h2>{queue.length > 0 && <Link href="/">Clear filters</Link>}</section>}
       <IngredientReviews rows={ingredientReviews} />

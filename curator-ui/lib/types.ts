@@ -23,6 +23,8 @@ export type SubmissionToken = {
   escalation?: string | null;
 };
 
+export type SubmissionSource = "search" | "scan" | null;
+
 type Submission = {
   id: string;
   brand_name: string;
@@ -32,7 +34,12 @@ type Submission = {
   status: string;
   verification: Record<string, unknown>;
   created_at: string;
+  source: SubmissionSource;
+  label_photo_path: string | null;
+  front_photo_path: string | null;
 };
+
+export type SubmissionPhoto = { label: string; url: string | null };
 
 export type DetailData = {
   submission: Submission;

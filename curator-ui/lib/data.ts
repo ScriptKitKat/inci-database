@@ -5,14 +5,17 @@ import { domainMatches, sourceHostname } from "@/lib/domains";
 import { historyColumns, withUndoPlans } from "@/lib/history-data";
 import { serviceClient } from "@/lib/supabase";
 import { classifyProductSource, productPage, type ProductSource } from "@/lib/product-source";
-import type { Brand, HistoryEntry, RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionToken } from "@/lib/types";
+import type { Brand, HistoryEntry, RecentlyAddedProduct, RecentlyAddedProductDetail, DetailData, IngredientReviewDetail, SubmissionPhoto, SubmissionToken } from "@/lib/types";
+
+const SUBMISSION_PHOTO_BUCKET = "product-submission-photos";
+const SUBMISSION_PHOTO_URL_SECONDS = 600;
 
 export async function getQueue() {
   await requireCuratorSession();
   const db = serviceClient();
   const { data: submissions, error } = await db
     .from("product_submissions")
-    .select("id, brand_name, product_name, created_at, verification")
+    .select("id, brand_name, product_name, created_at, verification, source")
     .eq("status", "pending_human")
     .order("created_at");
   if (error) throw error;
@@ -98,6 +101,24 @@ export async function getSubmissionDetail(id: string): Promise<DetailData> {
     (verification.verdict as string | undefined) ||
     null;
   return { submission, tokens, trigger, approvedSourceDomain, similarProduct } as DetailData;
+}
+
+export async function getSubmissionPhotos(
+  submission: Pick<DetailData["submission"], "label_photo_path" | "front_photo_path">,
+): Promise<SubmissionPhoto[]> {
+  await requireCuratorSession();
+  const photos = [
+    { label: "Ingredient label", path: submission.label_photo_path },
+    { label: "Front of pack", path: submission.front_photo_path },
+  ].filter((photo): photo is { label: string; path: string } => Boolean(photo.path));
+  if (!photos.length) return [];
+  const bucket = serviceClient().storage.from(SUBMISSION_PHOTO_BUCKET);
+  return Promise.all(
+    photos.map(async ({ label, path }) => {
+      const { data, error } = await bucket.createSignedUrl(path, SUBMISSION_PHOTO_URL_SECONDS);
+      return { label, url: error ? null : data.signedUrl };
+    }),
+  );
 }
 
 export async function getIngredientReviewQueue() {
