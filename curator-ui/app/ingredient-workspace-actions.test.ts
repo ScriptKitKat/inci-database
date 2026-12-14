@@ -16,6 +16,10 @@ const edits: [IngredientEdit, string, Record<string, unknown>][] = [
   [{ kind: "rename", name: " Wax ", slug: " new-wax " }, "rename_ingredient", { p_inci_name: "Wax", p_slug: "new-wax", p_keep_previous_name: null }],
   [{ kind: "addAlias", alias: " Old wax ", aliasType: "inci", language: " " }, "add_ingredient_alias", { p_alias: "Old wax", p_alias_type: "inci", p_language: "en" }],
   [{ kind: "removeAlias", alias: "Old wax", language: "en" }, "remove_ingredient_alias", { p_alias: "Old wax", p_language: "en" }],
+  [{ kind: "upsertTag", tag: "fragrance_allergen", source: { name: "EU", url: "https://eur-lex.europa.eu", reference: "" } }, "upsert_ingredient_tag", { p_tag: "fragrance_allergen", p_source: { name: "EU", url: "https://eur-lex.europa.eu", reference: "" } }],
+  [{ kind: "publishTag", tag: "fragrance_allergen" }, "publish_ingredient_tag", { p_tag: "fragrance_allergen" }],
+  [{ kind: "unpublishTag", tag: "fragrance_allergen" }, "unpublish_ingredient_tag", { p_tag: "fragrance_allergen" }],
+  [{ kind: "removeTag", tag: "fragrance_allergen" }, "remove_ingredient_tag", { p_tag: "fragrance_allergen" }],
 ];
 it.each(edits)("attributes and revalidates %s", async (edit, rpc, fields) => {
   expect(await editIngredientAction("i1", edit)).toEqual({ ok: true });

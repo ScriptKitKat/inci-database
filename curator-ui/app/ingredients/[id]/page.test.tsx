@@ -10,15 +10,18 @@ vi.mock("@/lib/data", () => ({ getIngredientReviewDetail: vi.fn() }));
 vi.mock("@/components/IngredientReviewForm", () => ({ IngredientReviewForm: () => <div>Curator edits</div> }));
 vi.mock("@/lib/ingredient-workspace-data", () => ({ getIngredientWorkspace: vi.fn() }));
 vi.mock("@/components/IngredientWorkspaceEditor", () => ({ IngredientWorkspaceEditor: () => <div>Ingredient workspace</div> }));
-vi.mocked(getIngredientWorkspace).mockResolvedValue({ ingredient: { id: "one", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], history: [] });
+vi.mocked(getIngredientWorkspace).mockResolvedValue({ ingredient: { id: "one", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], tags: [{ tag: "fragrance_allergen", source: null, origin: "import", review_status: "draft", reviewed_by: null, reviewed_at: null, review_note: null }], tagCatalog: [{ slug: "fragrance_allergen", label: "Fragrance allergen", kind: "watch", active: true }], history: [] });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/undo-actions", () => ({ undoChangeAction: vi.fn() }));
+vi.mock("@/app/ingredient-workspace-actions", () => ({ editIngredientAction: vi.fn() }));
 afterEach(cleanup);
 describe("IngredientPage", () => {
   it("renders the workspace for an ingredient without a review", async () => {
     vi.mocked(getIngredientReviewDetail).mockResolvedValue({ pendingReview: false, ingredient: { id: "one", inci_name: "Wax" }, reason: null, proposal: null, information: null, writeup: null, allowedFunctions: [] });
     render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
     expect(screen.getByText("Ingredient workspace")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Tags" })).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toContain("Fragrance allergen (watch) · Draft · EU list import");
     expect(screen.queryByText("Curator edits")).toBeNull();
     expect(screen.queryByText("Model proposal")).toBeNull();
   });
@@ -58,4 +61,5 @@ it("shows the survivor and hides edit controls on a merged source", async () => 
   render(await IngredientPage({ params: Promise.resolve({ id: "one" }) }));
   expect(screen.getByRole("link", { name: "Surviving wax" }).getAttribute("href")).toBe("/ingredients/survivor");
   expect(screen.queryByText("Ingredient workspace")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Tags" })).toBeNull();
 });

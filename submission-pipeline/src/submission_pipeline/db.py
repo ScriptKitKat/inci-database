@@ -463,3 +463,51 @@ def apply_enrichment(row: dict[str, Any], payload: dict[str, Any]) -> str:
         "p_payload": payload, "p_threshold": settings().enrich_confidence_threshold,
         "p_max_attempts": settings().max_attempts,
     }).execute().data
+
+
+def fetch_active_tag_catalog() -> list[dict[str, Any]]:
+    return (
+        client()
+        .table("ingredient_tag_catalog")
+        .select("slug, description")
+        .eq("active", True)
+        .order("sort_order")
+        .order("slug")
+        .execute()
+        .data
+        or []
+    )
+
+
+def fetch_tag_candidates(limit: int, names: list[str]) -> list[dict[str, Any]]:
+    return client().rpc("ingredient_tag_candidates", {
+        "p_limit": limit, "p_names": names,
+    }).execute().data or []
+
+
+def propose_ingredient_tags(origin: str, rows: list[dict[str, Any]]) -> int:
+    return int(client().rpc("propose_ingredient_tags", {
+        "p_origin": origin, "p_tags": rows,
+    }).execute().data)
+
+
+def publish_import_ingredient_tags(rows: list[dict[str, Any]]) -> int:
+    return int(client().rpc("publish_import_ingredient_tags", {
+        "p_tags": rows,
+    }).execute().data)
+
+
+def fetch_draft_tags_for_review() -> list[dict[str, Any]]:
+    return client().rpc("ingredient_tag_review_candidates", {}).execute().data or []
+
+
+def ai_publish_ingredient_tag(tag_id: str, rationale: str) -> None:
+    client().rpc("ai_publish_ingredient_tag", {
+        "p_tag_id": tag_id, "p_rationale": rationale,
+    }).execute()
+
+
+def ai_reject_ingredient_tag(tag_id: str, rationale: str) -> None:
+    client().rpc("ai_reject_ingredient_tag", {
+        "p_tag_id": tag_id, "p_rationale": rationale,
+    }).execute()

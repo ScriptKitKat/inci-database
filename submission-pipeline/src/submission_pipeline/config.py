@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     enrich_max_tokens: int = Field(default=2000, ge=1)
     enrich_confidence_threshold: float = Field(default=0.8, ge=0, le=1)
     enrich_batch_stale_minutes: int = Field(default=2880, ge=1440)
+    tag_model: str = "claude-sonnet-4-6"
+    tag_max_tokens: int = Field(default=500, ge=1)
 
     # match_ingredient() returns >=0.98 only for canonical/alias exact hits.
     exact_match_confidence: float = 0.98

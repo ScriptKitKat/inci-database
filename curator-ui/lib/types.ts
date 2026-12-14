@@ -116,9 +116,23 @@ export type UndoChangeLine = { field: string; current: unknown; restored: unknow
 export type UndoPlan = { audit_id: string; ok: boolean; error: string | null; changes: UndoChangeLine[] };
 export type HistoryEntry = ProductAudit & { undoes_id: string | null; undo: UndoPlan };
 
+export type IngredientTagSource = { name?: string; url?: string; reference?: string };
+export type IngredientTag = {
+  tag: string;
+  source: IngredientTagSource | null;
+  origin: "import" | "llm" | "curator";
+  review_status: "draft" | "published";
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+};
+export type IngredientTagCatalogEntry = { slug: string; label: string; kind: "watch" | "active"; active: boolean };
+
 export type IngredientWorkspace = {
   ingredient: { id: string; inci_name: string; slug: string; retired: boolean; retired_reason: string | null; retired_at: string | null };
   aliases: { alias: string; alias_type: string; language: string }[];
   products: { id: string; name: string; published: boolean }[];
+  tags: IngredientTag[];
+  tagCatalog: IngredientTagCatalogEntry[];
   history: HistoryEntry[];
 };

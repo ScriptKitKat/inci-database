@@ -24,7 +24,8 @@ export function validBulkRequest(request: BulkRequest) {
 const fieldLabels: Record<string, string> = {
   unpublish: "Pulled back", republish: "Republished", revise_ingredients: "Revised ingredients", update_details: "Updated details", undo: "Undo",
   retire: "Retired", restore: "Restored", update_information: "Updated information", update_writeup: "Updated writeup", rename: "Renamed",
-  add_alias: "Added alias", remove_alias: "Removed alias", merge: "Merged into survivor", merge_into: "Absorbed a merge", update: "Updated",
+  add_alias: "Added alias", remove_alias: "Removed alias", upsert_tag: "Saved tag draft", publish_tag: "Published tag", unpublish_tag: "Unpublished tag",
+  remove_tag: "Removed tag draft", tag: "Tag", merge: "Merged into survivor", merge_into: "Absorbed a merge", update: "Updated",
   published: "Published", unpublished_reason: "Pull-back reason", unpublished_at: "Pulled back at",
   ingredient_ids: "Ingredient IDs (in order)", name: "Name", brand_id: "Brand ID", slug: "Slug", short_description: "Short description",
   retired: "Retired", retired_reason: "Retirement reason", retired_at: "Retired at", rating: "Rating", functions: "Functions",

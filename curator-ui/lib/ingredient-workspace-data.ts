@@ -4,7 +4,7 @@ import { requireCuratorSession } from "@/lib/auth";
 import { serviceClient } from "@/lib/supabase";
 import { productPage } from "@/lib/product-source";
 import { historyColumns, withUndoPlans } from "@/lib/history-data";
-import type { IngredientWorkspace } from "@/lib/types";
+import type { IngredientTag, IngredientTagCatalogEntry, IngredientWorkspace } from "@/lib/types";
 
 export async function getIngredients(pageValue: unknown = 1, search: unknown = "", stateValue: unknown = "all") {
   await requireCuratorSession();
@@ -26,13 +26,15 @@ export async function getIngredientWorkspace(id: string): Promise<IngredientWork
   const ingredient = await db.from("ingredients").select("id, inci_name, slug, retired, retired_reason, retired_at").eq("id", id).maybeSingle();
   if (ingredient.error) throw ingredient.error;
   if (!ingredient.data) notFound();
-  const [aliases, usage, history] = await Promise.all([
+  const [aliases, usage, tags, tagCatalog, history] = await Promise.all([
     db.from("ingredient_aliases").select("alias, alias_type, language").eq("ingredient_id", id).order("alias").order("language"),
     db.from("product_ingredients").select("products!inner(id, name, published)").eq("ingredient_id", id)
       .returns<{ products: { id: string; name: string; published: boolean } }[]>(),
+    db.from("ingredient_tags").select("tag, source, origin, review_status, reviewed_by, reviewed_at, review_note").eq("ingredient_id", id).order("tag").returns<IngredientTag[]>(),
+    db.from("ingredient_tag_catalog").select("slug, label, kind, active").order("sort_order").order("slug").returns<IngredientTagCatalogEntry[]>(),
     db.from("curator_audit").select(historyColumns).eq("entity_type", "ingredient").eq("entity_id", id).order("seq", { ascending: false }),
   ]);
-  for (const result of [aliases, usage, history]) if (result.error) throw result.error;
+  for (const result of [aliases, usage, tags, tagCatalog, history]) if (result.error) throw result.error;
   const products = [...new Map((usage.data || []).map((row) => [row.products.id, row.products])).values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { ingredient: ingredient.data, aliases: aliases.data || [], products, history: await withUndoPlans(history.data || []) };
+  return { ingredient: ingredient.data, aliases: aliases.data || [], products, tags: tags.data || [], tagCatalog: tagCatalog.data || [], history: await withUndoPlans(history.data || []) };
 }

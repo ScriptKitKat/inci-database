@@ -13,6 +13,8 @@ function setup(errorTable?: string, missing = false) {
     ingredient_aliases: [{ alias: "Old wax", alias_type: "inci", language: "en" }],
     product_ingredients: [{ products: { id: "p1", name: "Serum", published: true } }, { products: { id: "p1", name: "Serum", published: true } }],
     curator_audit: [{ id: "a1", action: "retire" }],
+    ingredient_tags: [{ tag: "fragrance_allergen", source: { name: "EU" }, origin: "import", review_status: "draft", reviewed_by: null, reviewed_at: null, review_note: null }],
+    ingredient_tag_catalog: [{ slug: "fragrance_allergen", label: "Fragrance allergen", kind: "watch", active: true }],
   };
   mocks.from.mockImplementation((table: string) => {
     const result = () => ({ data: missing ? null : records[table], error: table === errorTable ? new Error("unavailable") : null, count: 101 });
@@ -46,6 +48,10 @@ it("loads aliases, distinct used-in products, and ingredient-only history", asyn
   expect(result.products).toEqual([{ id: "p1", name: "Serum", published: true }]);
   expect(result.aliases).toHaveLength(1); expect(result.history).toEqual([{ id: "a1", action: "retire", undo: { audit_id: "a1", ok: false, error: "Merges cannot be undone.", changes: [] } }]);
   expect(calls).toHaveBeenCalledWith("product_ingredients", "eq", "ingredient_id", "i1");
+  expect(result.tags).toEqual([{ tag: "fragrance_allergen", source: { name: "EU" }, origin: "import", review_status: "draft", reviewed_by: null, reviewed_at: null, review_note: null }]);
+  expect(result.tagCatalog).toEqual([{ slug: "fragrance_allergen", label: "Fragrance allergen", kind: "watch", active: true }]);
+  expect(calls).toHaveBeenCalledWith("ingredient_tags", "eq", "ingredient_id", "i1");
+  expect(calls).toHaveBeenCalledWith("ingredient_tag_catalog", "order", "sort_order");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_type", "ingredient");
   expect(calls).toHaveBeenCalledWith("curator_audit", "eq", "entity_id", "i1");
   expect(calls).toHaveBeenCalledWith("curator_audit", "order", "seq", { ascending: false });
