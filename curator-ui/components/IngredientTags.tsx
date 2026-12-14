@@ -33,14 +33,14 @@ export function IngredientTags({ ingredientId, retired, tags, catalog }: { ingre
     return entry ? `${entry.label} (${entry.kind})${entry.active ? "" : " · inactive"}` : slug;
   }
 
-  return <section aria-labelledby="ingredient-tags-heading"><h2 id="ingredient-tags-heading">Tags</h2>
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+  return <section className="ingredient-tags" aria-labelledby="ingredient-tags-heading"><h2 id="ingredient-tags-heading">Tags</h2>
+    {error && <p className="error" role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {tags.length ? <ul>{tags.map((entry) => { const editable = !retired && labels.get(entry.tag)?.active; return <li key={entry.tag}>
       <strong>{label(entry.tag)}</strong> · {entry.review_status === "published" ? `Published by ${entry.reviewed_by}` : "Draft"} · {originLabels[entry.origin]}
       <br />Source: {entry.source?.name || "None"}
       {entry.source?.url && <> · <a href={entry.source.url} target="_blank" rel="noreferrer">{entry.source.url}</a></>}
       {entry.source?.reference && <> · {entry.source.reference}</>}
-      <div className="header-actions">
+      <div className="tag-actions">
         {editable && <button type="button" className="small" disabled={busy} onClick={() => setDraft({ tag: entry.tag, name: entry.source?.name || "", url: entry.source?.url || "", reference: entry.source?.reference || "" })}>Edit {entry.tag}</button>}
         {entry.review_status === "draft"
           ? <>{editable && <button type="button" className="small primary" disabled={busy} onClick={() => save({ kind: "publishTag", tag: entry.tag }, "Tag published.")}>Publish {entry.tag}</button>}
@@ -59,7 +59,7 @@ export function IngredientTags({ ingredientId, retired, tags, catalog }: { ingre
           <label>Source URL<input type="url" value={draft.url} onChange={(event) => setDraft({ ...draft, url: event.target.value })} /></label>
           <label>Source reference<input value={draft.reference} onChange={(event) => setDraft({ ...draft, reference: event.target.value })} /></label>
           <p>Publishing needs a source name plus a URL or reference. {editing?.review_status === "published" && "Saving moves this published tag back to draft."}</p>
-          <div className="header-actions"><button type="submit" className="primary">Save tag draft</button>
+          <div className="tag-actions"><button type="submit" className="primary">Save tag draft</button>
             {draft !== emptyDraft && <button type="button" onClick={() => setDraft(emptyDraft)}>Cancel</button>}</div>
         </fieldset>
       </form>}
