@@ -57,6 +57,38 @@ def annex_iii() -> AnnexIII:
 
 
 @dataclass(frozen=True)
+class NameLists:
+    citation: dict[str, str]
+    lists: dict[str, list[str]]
+
+    @property
+    def names(self) -> list[str]:
+        return list(dict.fromkeys(name for names in self.lists.values() for name in names))
+
+    def tags_for(self, name: str) -> list[str]:
+        return [tag for tag, names in self.lists.items() if name in names]
+
+    def import_source(self, tag: str, name: str) -> dict[str, str]:
+        return {
+            "name": self.citation["name"],
+            "url": self.citation["url"],
+            "reference": f"Curated {tag} list: {name}",
+        }
+
+
+@cache
+def name_lists() -> NameLists:
+    data = json.loads(
+        files("submission_pipeline").joinpath("data/tag_name_lists.json").read_text()
+    )
+    return NameLists(citation=data["citation"], lists=data["lists"])
+
+
+def match_names() -> list[str]:
+    return list(dict.fromkeys(annex_iii().names + name_lists().names))
+
+
+@dataclass(frozen=True)
 class Proposal:
     ingredient_id: str
     inci_name: str
@@ -129,26 +161,37 @@ def parse_tag_result(text: str | None, allowed_tags: list[str]) -> dict[str, str
 
 
 def candidates(limit: int) -> list[dict[str, Any]]:
-    return db.fetch_tag_candidates(limit, annex_iii().names)
+    return db.fetch_tag_candidates(limit, match_names())
+
+
+def name_matches(name: str) -> list[tuple[str, dict[str, str]]]:
+    annex = annex_iii()
+    lists = name_lists()
+    allergen = (
+        [(FRAGRANCE_ALLERGEN, annex.import_source(annex.entry(name)))]
+        if name in annex.names
+        else []
+    )
+    return allergen + [(tag, lists.import_source(tag, name)) for tag in lists.tags_for(name)]
 
 
 def import_proposals(rows: list[dict[str, Any]]) -> list[Proposal]:
-    annex = annex_iii()
-    return [
-        Proposal(
-            ingredient_id=row["ingredient_id"],
-            inci_name=row["inci_name"],
-            tag=FRAGRANCE_ALLERGEN,
-            source=annex.import_source(annex.entry(row["allergen_name"])),
-        )
-        for row in rows
-        if row["allergen_name"] is not None
-    ]
+    proposals: dict[tuple[str, str], Proposal] = {}
+    for row in rows:
+        for name in row["matched_names"]:
+            for tag, source in name_matches(name):
+                proposals.setdefault(
+                    (row["ingredient_id"], tag),
+                    Proposal(row["ingredient_id"], row["inci_name"], tag, source),
+                )
+    return list(proposals.values())
 
 
 def tag_context(row: dict[str, Any]) -> dict[str, Any]:
     annex = annex_iii()
-    entry = annex.entry(row["allergen_name"]) if row["allergen_name"] is not None else None
+    entry = next(
+        (annex.entry(name) for name in row["matched_names"] if name in annex.names), None
+    )
     sources = [annex.context_source()] if entry else []
     if row["cosing_information"]:
         sources.append(COSING_SOURCE)

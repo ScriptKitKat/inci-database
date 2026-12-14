@@ -479,9 +479,9 @@ def fetch_active_tag_catalog() -> list[dict[str, Any]]:
     )
 
 
-def fetch_tag_candidates(limit: int, allergen_names: list[str]) -> list[dict[str, Any]]:
+def fetch_tag_candidates(limit: int, names: list[str]) -> list[dict[str, Any]]:
     return client().rpc("ingredient_tag_candidates", {
-        "p_limit": limit, "p_allergen_names": allergen_names,
+        "p_limit": limit, "p_names": names,
     }).execute().data or []
 
 

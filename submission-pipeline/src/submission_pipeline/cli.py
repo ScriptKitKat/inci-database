@@ -95,7 +95,7 @@ DRY_RUN_OPTION = typer.Option(False, "--dry-run", help="Print the drafts and wri
 
 @tags_app.command("import")
 def import_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
-    """Draft fragrance_allergen tags from the vendored EU Annex III list."""
+    """Draft tags from the vendored EU Annex III list and curated INCI name lists."""
     from . import ingredient_tags
 
     _configure_logging()

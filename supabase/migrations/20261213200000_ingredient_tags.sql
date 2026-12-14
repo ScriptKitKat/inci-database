@@ -301,7 +301,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION ingredient_tag_candidates(p_limit INTEGER, p_allergen_names TEXT[])
+CREATE OR REPLACE FUNCTION ingredient_tag_candidates(p_limit INTEGER, p_names TEXT[])
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   PERFORM assert_curator_or_service();
@@ -316,19 +316,21 @@ BEGIN
     top_used AS (
       SELECT u.ingredient_id FROM usage u JOIN ingredients i ON i.id = u.ingredient_id
       ORDER BY u.product_count DESC, i.inci_name, i.id LIMIT p_limit),
-    allergens AS (
+    names AS (
       SELECT n.name, inci_normalize(n.name) AS normalized, n.ord
-      FROM unnest(coalesce(p_allergen_names, '{}')) WITH ORDINALITY n(name, ord)),
-    allergen_hits AS (
-      SELECT i.id AS ingredient_id, a.name, a.ord, 0 AS via FROM allergens a JOIN ingredients i ON i.normalized_name = a.normalized AND NOT i.retired
+      FROM unnest(coalesce(p_names, '{}')) WITH ORDINALITY n(name, ord)),
+    name_hits AS (
+      SELECT i.id AS ingredient_id, n.name, n.ord, 0 AS via FROM names n JOIN ingredients i ON i.normalized_name = n.normalized AND NOT i.retired
       UNION ALL
-      SELECT x.ingredient_id, a.name, a.ord, 1 FROM allergens a
-        JOIN ingredient_aliases x ON x.normalized_alias = a.normalized
+      SELECT x.ingredient_id, n.name, n.ord, 1 FROM names n
+        JOIN ingredient_aliases x ON x.normalized_alias = n.normalized
         JOIN ingredients i ON i.id = x.ingredient_id AND NOT i.retired),
-    allergen_matches AS (
-      SELECT DISTINCT ON (ingredient_id) ingredient_id, name FROM allergen_hits ORDER BY ingredient_id, via, ord),
+    name_matches AS (
+      SELECT ingredient_id, jsonb_agg(name ORDER BY via, ord) AS names
+      FROM (SELECT DISTINCT ON (ingredient_id, ord) ingredient_id, name, ord, via FROM name_hits ORDER BY ingredient_id, ord, via) h
+      GROUP BY ingredient_id),
     candidates AS (
-      SELECT ingredient_id FROM top_used UNION SELECT ingredient_id FROM allergen_matches)
+      SELECT ingredient_id FROM top_used UNION SELECT ingredient_id FROM name_matches)
     SELECT coalesce(jsonb_agg(jsonb_build_object(
         'ingredient_id', i.id,
         'inci_name', i.inci_name,
@@ -336,12 +338,12 @@ BEGIN
         'aliases', to_jsonb(ARRAY(SELECT a.alias FROM ingredient_aliases a WHERE a.ingredient_id = i.id ORDER BY a.alias, a.language)),
         'functions', to_jsonb(coalesce(info.functions, '{}')),
         'cosing_information', coalesce(info.cosing_information, '{}'::JSONB),
-        'allergen_name', m.name)
+        'matched_names', coalesce(m.names, '[]'::JSONB))
       ORDER BY coalesce(u.product_count, 0) DESC, i.inci_name, i.id), '[]'::JSONB)
     FROM candidates c
     JOIN ingredients i ON i.id = c.ingredient_id
     LEFT JOIN usage u ON u.ingredient_id = i.id
-    LEFT JOIN allergen_matches m ON m.ingredient_id = i.id
+    LEFT JOIN name_matches m ON m.ingredient_id = i.id
     LEFT JOIN ingredient_information info ON info.ingredient_id = i.id);
 END;
 $$;

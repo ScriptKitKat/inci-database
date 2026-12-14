@@ -180,10 +180,18 @@ SELECT throws_ok($$SELECT propose_ingredient_tags('llm', '[{"ingredient_id":"650
   'P0001', 'proposed tags must use active catalog tags', 'machine proposals use the catalog');
 
 SELECT is(jsonb_path_query_array(ingredient_tag_candidates(1, ARRAY['Zztags Linalool', 'ZZTAGS ALIAS ALLERGEN', 'Zztags Retired']), '$[*].inci_name'),
-  '["Zztags Aqua", "Zztags Linalool", "Zztags Unused Allergen"]', 'candidates are top-N by published use plus every allergen match');
-SELECT results_eq($$SELECT c->>'inci_name', (c->>'product_count')::INT, c->>'allergen_name', c->'aliases' FROM jsonb_array_elements(ingredient_tag_candidates(5, ARRAY['ZZTAGS LINALOOL', 'Zztags Alias Allergen'])) c$$,
-  $$VALUES ('Zztags Aqua', 2, NULL::TEXT, '[]'::JSONB), ('Zztags Glycerin', 1, NULL, '[]'), ('Zztags Linalool', 0, 'ZZTAGS LINALOOL', '[]'),
-    ('Zztags Unused Allergen', 0, 'Zztags Alias Allergen', '["Zztags Alias Allergen"]')$$, 'unpublished products and retired ingredients do not count');
+  '["Zztags Aqua", "Zztags Linalool", "Zztags Unused Allergen"]', 'candidates are top-N by published use plus every name-list match');
+SELECT results_eq($$SELECT c->>'inci_name', (c->>'product_count')::INT, c->'matched_names', c->'aliases' FROM jsonb_array_elements(ingredient_tag_candidates(5, ARRAY['ZZTAGS LINALOOL', 'Zztags Alias Allergen'])) c$$,
+  $$VALUES ('Zztags Aqua', 2, '[]'::JSONB, '[]'::JSONB), ('Zztags Glycerin', 1, '[]', '[]'), ('Zztags Linalool', 0, '["ZZTAGS LINALOOL"]', '[]'),
+    ('Zztags Unused Allergen', 0, '["Zztags Alias Allergen"]', '["Zztags Alias Allergen"]')$$, 'unpublished products and retired ingredients do not count');
+INSERT INTO ingredients(id, inci_name, slug) VALUES
+  ('65000000-0000-0000-0000-000000000106', 'Zztags Cetyl Alcohol', 'zztags-cetyl-alcohol'),
+  ('65000000-0000-0000-0000-000000000107', 'Zztags Parfum (Fragrance)', 'zztags-parfum-fragrance');
+INSERT INTO ingredient_aliases(ingredient_id, alias) VALUES ('65000000-0000-0000-0000-000000000107', 'Zztags Aroma');
+SELECT results_eq($$SELECT c->>'inci_name', c->'matched_names' FROM jsonb_array_elements(ingredient_tag_candidates(0,
+    ARRAY['Zztags Alcohol', 'Zztags Aroma', 'Zztags Parfum/Fragrance', 'ZZTAGS PARFUM (FRAGRANCE)'])) c$$,
+  $$VALUES ('Zztags Parfum (Fragrance)', '["Zztags Parfum/Fragrance", "ZZTAGS PARFUM (FRAGRANCE)", "Zztags Aroma"]'::JSONB)$$,
+  'every normalized name and alias match is returned, exact matches first, and fatty alcohols never match plain alcohol');
 
 SELECT lives_ok($$SELECT save_ingredient_tag_catalog_entry('zz_soothing', 'Soothing', 'active', 'an ingredient that calms visible redness', '{}', '{}', '{redness}', '{}', false, true, 110, true, 'Reviewer')$$,
   'curator adds a catalog tag');
