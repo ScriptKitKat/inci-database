@@ -369,7 +369,7 @@ BEGIN
     JOIN ingredients i ON i.id = t.ingredient_id AND NOT i.retired
     JOIN ingredient_tag_catalog c ON c.slug = t.tag AND c.active
     LEFT JOIN ingredient_information info ON info.ingredient_id = i.id
-    WHERE t.review_status = 'draft' AND t.origin IN ('import', 'llm'));
+    WHERE t.review_status = 'draft' AND t.origin = 'llm');
 END;
 $$;
 
@@ -397,6 +397,35 @@ BEGIN
     ON CONFLICT (ingredient_id, tag) DO NOTHING;
   GET DIAGNOSTICS v_inserted = ROW_COUNT;
   RETURN v_inserted;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION publish_import_ingredient_tags(p_tags JSONB)
+RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_item RECORD;
+  v_row ingredient_tags%ROWTYPE;
+  v_published INTEGER := 0;
+BEGIN
+  PERFORM assert_curator_or_service();
+  IF p_tags IS NULL OR jsonb_typeof(p_tags) <> 'array' THEN RAISE EXCEPTION 'tags to publish must be an array'; END IF;
+  FOR v_item IN
+    SELECT DISTINCT r.ingredient_id, btrim(r.tag) AS tag
+    FROM jsonb_to_recordset(p_tags) r(ingredient_id UUID, tag TEXT)
+    WHERE r.ingredient_id IS NOT NULL AND nullif(btrim(r.tag), '') IS NOT NULL
+    ORDER BY r.ingredient_id, btrim(r.tag)
+  LOOP
+    SELECT * INTO v_row FROM ingredient_tags WHERE ingredient_id = v_item.ingredient_id AND tag = v_item.tag;
+    IF NOT FOUND OR v_row.origin <> 'import' OR v_row.review_status <> 'draft' THEN CONTINUE; END IF;
+    PERFORM mark_ingredient_tag_published(
+      v_row.ingredient_id,
+      v_row.tag,
+      'import',
+      left('Deterministic match against ' || coalesce(v_row.source->>'name', ''), 200)
+    );
+    v_published := v_published + 1;
+  END LOOP;
+  RETURN v_published;
 END;
 $$;
 
@@ -610,6 +639,7 @@ BEGIN
     'ingredient_tag_snapshot(UUID,TEXT)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
     'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'lock_taggable_ingredient(UUID)', 'ingredient_tag_catalog_snapshot(TEXT)',
     'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)',
+    'publish_import_ingredient_tags(JSONB)',
     'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)', 'lock_ai_reviewable_tag(UUID,TEXT)',
     'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)',
     'curator_undo_plan(UUID)', 'undo_curator_change(UUID,TEXT,TEXT)'] LOOP

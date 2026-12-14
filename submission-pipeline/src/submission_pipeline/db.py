@@ -491,6 +491,12 @@ def propose_ingredient_tags(origin: str, rows: list[dict[str, Any]]) -> int:
     }).execute().data)
 
 
+def publish_import_ingredient_tags(rows: list[dict[str, Any]]) -> int:
+    return int(client().rpc("publish_import_ingredient_tags", {
+        "p_tags": rows,
+    }).execute().data)
+
+
 def fetch_draft_tags_for_review() -> list[dict[str, Any]]:
     return client().rpc("ingredient_tag_review_candidates", {}).execute().data or []
 

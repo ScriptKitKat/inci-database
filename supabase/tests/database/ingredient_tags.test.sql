@@ -51,17 +51,17 @@ SELECT throws_ok($$INSERT INTO ingredient_tag_catalog(slug, label, kind, descrip
 SELECT ok(NOT has_function_privilege('anon', f, 'EXECUTE'), 'anon cannot execute ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'publish_import_ingredient_tags(JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
   'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(NOT has_function_privilege('authenticated', f, 'EXECUTE'), 'authenticated cannot execute ' || f) FROM unnest(ARRAY[
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'publish_import_ingredient_tags(JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
   'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)',
   'lock_ai_reviewable_tag(UUID,TEXT)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(has_function_privilege('service_role', f, 'EXECUTE') AND (SELECT prosecdef AND proconfig = ARRAY['search_path=public'] FROM pg_proc WHERE oid = f::regprocedure),
   'service can execute definer-bounded ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'publish_import_ingredient_tags(JSONB)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);
@@ -215,15 +215,18 @@ SELECT throws_ok($$DELETE FROM ingredient_tag_catalog WHERE slug = 'zz_soothing'
 CREATE FUNCTION pg_temp.tag_id(p_tag TEXT) RETURNS UUID LANGUAGE sql AS $$
   SELECT id FROM ingredient_tags WHERE ingredient_id = '65000000-0000-0000-0000-000000000104' AND tag = p_tag;
 $$;
-SELECT is(propose_ingredient_tags('import', '[
+SELECT is(propose_ingredient_tags('llm', '[
     {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"retinoid","source":{"name":"Glowly curated INCI list","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}},
     {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"hydrating","source":{"name":"Uncited list"}},
     {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"pore_clogging","source":{"name":"CosIng","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}}]'),
-  3, 'machine drafts for AI review');
+  3, 'llm drafts for AI review');
+SELECT is(propose_ingredient_tags('import', '[
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"fragrance","source":{"name":"Glowly curated INCI list","url":"https://ec.europa.eu/growth/tools-databases/cosing/","reference":"Curated fragrance list: Parfum"}}]'),
+  1, 'import draft excluded from AI review');
 SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'brightening', '{"name":"Curator note","reference":"p. 3"}', 'Reviewer');
 SELECT results_eq($$SELECT r->>'tag', r->>'origin' FROM jsonb_array_elements(ingredient_tag_review_candidates()) r WHERE r->>'ingredient_id' = '65000000-0000-0000-0000-000000000104'$$,
-  $$VALUES ('hydrating', 'import'), ('pore_clogging', 'import'), ('retinoid', 'import')$$,
-  'review candidates include only draft import/llm tags and skip curator drafts');
+  $$VALUES ('hydrating', 'llm'), ('pore_clogging', 'llm'), ('retinoid', 'llm')$$,
+  'review candidates include only draft llm tags and skip import and curator drafts');
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);
@@ -281,6 +284,36 @@ SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredie
 SELECT lives_ok($$SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', '{"name":"Fulton 1984 comedogenicity study","reference":"J Soc Cosmet Chem 35:1"}', 'Reviewer')$$,
   'curator cites a comedogenicity study');
 SELECT lives_ok($$SELECT publish_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', 'Reviewer')$$, 'studied pore_clogging publishes');
+
+SELECT is(publish_import_ingredient_tags('[
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"fragrance"},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"retinoid"},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"brightening"},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"pore_clogging"}]'),
+  1, 'publish_import_ingredient_tags publishes only draft import rows');
+SELECT results_eq($$SELECT review_status, reviewed_by, reviewed_at IS NOT NULL, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('fragrance')$$,
+  $$VALUES ('published', 'import', true, 'Deterministic match against Glowly curated INCI list')$$, 'import publish records reviewer, time and rationale');
+SELECT results_eq($$SELECT actor, before->>'review_status', after->>'reviewed_by', after->>'review_note' FROM curator_audit WHERE id = pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'publish_tag')$$,
+  $$VALUES ('import', 'draft', 'import', 'Deterministic match against Glowly curated INCI list')$$, 'import publish is audited');
+SELECT is(publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"fragrance"}]'),
+  0, 'repeating import publish is idempotent');
+SELECT results_eq($$SELECT tag, origin, review_status, reviewed_by FROM ingredient_tags WHERE ingredient_id = '65000000-0000-0000-0000-000000000104' AND tag IN ('retinoid', 'brightening', 'pore_clogging') ORDER BY tag$$,
+  $$VALUES ('brightening', 'curator', 'draft', NULL::TEXT), ('pore_clogging', 'curator', 'published', 'Reviewer'), ('retinoid', 'llm', 'draft', NULL::TEXT)$$,
+  'import publish leaves curator, llm and published rows untouched');
+SELECT lives_ok($$SELECT undo_curator_change(pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'publish_tag'), 'Reviewer', 'Undo import publish')$$, 'import publish is undoable');
+SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('fragrance')$$,
+  $$VALUES ('draft', NULL::TEXT, NULL::TEXT)$$, 'undoing import publish restores draft');
+SELECT is(propose_ingredient_tags('import', '[
+    {"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"hydrating","source":{"name":"Uncited list"}},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"pore_clogging","source":{"name":"CosIng","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}}]'),
+  2, 'uncited and unstudied import drafts');
+SELECT throws_ok($$SELECT publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"hydrating"}]')$$,
+  'P0001', 'the hydrating tag needs a cited source with a url or reference before publishing', 'import publish enforces citation guard');
+SELECT throws_ok($$SELECT publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"pore_clogging"}]')$$,
+  'P0001', 'the pore_clogging tag needs a cited comedogenicity study before publishing', 'import publish enforces comedogenicity study guard');
+INSERT INTO ingredient_tags(ingredient_id, tag, source, origin) VALUES ('65000000-0000-0000-0000-000000000105', 'fragrance', NULL, 'import');
+SELECT throws_ok($$SELECT publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"fragrance"}]')$$,
+  'P0001', 'add a source name before publishing the fragrance tag', 'import publish refuses drafts without a source');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from . import db
 from .config import settings
 from .llm import batch as llm_batch
-from .llm.json_output import extract_json
+from .llm.json_output import extract_json, extract_json_array
 from .llm.prompts import render
 
 log = logging.getLogger(__name__)
@@ -24,7 +24,9 @@ log = logging.getLogger(__name__)
 FRAGRANCE_ALLERGEN = "fragrance_allergen"
 PORE_CLOGGING = "pore_clogging"
 COMEDOGENICITY_STUDY_MARKER = "comedogen"
-REVIEW_ORIGINS = ("import", "llm")
+REVIEW_ORIGINS = ("llm",)
+DEFAULT_BATCH_SIZE = 20
+MAX_BATCH_TOKENS = 8192
 REVIEW_RATIONALE_MAX_LEN = 200
 PORE_CLOGGING_RATIONALE = "pore_clogging requires a cited comedogenicity study"
 COSING_SOURCE = {"name": "CosIng", "url": "https://ec.europa.eu/growth/tools-databases/cosing/"}
@@ -169,8 +171,35 @@ def render_tag_prompt(catalog: list[dict[str, Any]], context: dict[str, Any]) ->
     )
 
 
+def render_tag_batch_prompt(
+    catalog: list[dict[str, Any]], items: list[tuple[str, dict[str, Any]]]
+) -> str:
+    payload = [
+        {"ingredient_id": ingredient_id, **context}
+        for ingredient_id, context in items
+    ]
+    batch_context = (
+        "Batch mode: tag each ingredient below independently and return one strict JSON array "
+        'of objects with keys {"ingredient_id":"","tags":[],"sources":{},"confidence":0.0}, '
+        "one object per input ingredient_id.\n"
+        + json.dumps(payload, ensure_ascii=False)
+    )
+    return render("tag_ingredient", tags=catalog_lines(catalog), context=batch_context)
+
+
 def render_review_prompt(context: dict[str, Any]) -> str:
     return render("review_tag", context=json.dumps(context, ensure_ascii=False))
+
+
+def render_review_batch_prompt(items: list[tuple[str, dict[str, Any]]]) -> str:
+    payload = [{"tag_id": tag_id, **context} for tag_id, context in items]
+    batch_context = (
+        "Batch mode: review each draft tag below independently and return one strict JSON array "
+        'of objects with keys {"tag_id":"","approve":false,"rationale":""}, '
+        "one object per input tag_id.\n"
+        + json.dumps(payload, ensure_ascii=False)
+    )
+    return render("review_tag", context=batch_context)
 
 
 def _format_validation_error(error: ValidationError) -> str:
@@ -180,17 +209,66 @@ def _format_validation_error(error: ValidationError) -> str:
     )
 
 
-def parse_review_result(text: str | None) -> ReviewResult:
+def _validate_review_payload(payload: Any) -> ReviewResult:
     try:
-        result = ReviewResult.model_validate(extract_json(text))
-    except json.JSONDecodeError as error:
-        raise TagValidationError(str(error)) from error
+        result = ReviewResult.model_validate(payload)
     except ValidationError as error:
         raise TagValidationError(_format_validation_error(error)) from error
     rationale = result.rationale.strip()
     if not rationale:
         raise TagValidationError("rationale: must not be blank")
     return ReviewResult(approve=result.approve, rationale=rationale)
+
+
+def parse_review_result(text: str | None) -> ReviewResult:
+    try:
+        payload = extract_json(text)
+    except json.JSONDecodeError as error:
+        raise TagValidationError(str(error)) from error
+    return _validate_review_payload(payload)
+
+
+def _parse_batch_items(
+    text: str | None,
+    id_key: str,
+    expected_ids: list[str],
+    validate: Any,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    try:
+        raw_items = extract_json_array(text)
+    except json.JSONDecodeError as error:
+        detail = f"invalid_tag_result: {error}"
+        return {}, {item_id: detail for item_id in expected_ids}
+    expected = set(expected_ids)
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for raw in raw_items:
+        if not isinstance(raw, dict):
+            continue
+        item_id = raw.get(id_key)
+        if isinstance(item_id, str) and item_id in expected:
+            by_id.setdefault(item_id, []).append(raw)
+    valid: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for item_id in expected_ids:
+        matches = by_id.get(item_id)
+        if not matches:
+            errors[item_id] = f"invalid_tag_result: missing {id_key} {item_id}"
+            continue
+        if len(matches) > 1:
+            errors[item_id] = f"invalid_tag_result: duplicate {id_key} {item_id}"
+            continue
+        payload = {key: value for key, value in matches[0].items() if key != id_key}
+        try:
+            valid[item_id] = validate(payload)
+        except TagValidationError as error:
+            errors[item_id] = str(error)
+    return valid, errors
+
+
+def parse_review_batch_result(
+    text: str | None, expected_ids: list[str]
+) -> tuple[dict[str, ReviewResult], dict[str, str]]:
+    return _parse_batch_items(text, "tag_id", expected_ids, _validate_review_payload)
 
 
 def has_comedogenicity_study(source: dict[str, Any] | None) -> bool:
@@ -216,11 +294,9 @@ def review_context(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def parse_tag_result(text: str | None, allowed_tags: list[str]) -> dict[str, str]:
+def _validate_tag_payload(payload: Any, allowed_tags: list[str]) -> dict[str, str]:
     try:
-        result = TagResult.model_validate(extract_json(text))
-    except json.JSONDecodeError as error:
-        raise TagValidationError(str(error)) from error
+        result = TagResult.model_validate(payload)
     except ValidationError as error:
         raise TagValidationError(_format_validation_error(error)) from error
     if len(result.tags) != len(set(result.tags)):
@@ -240,6 +316,22 @@ def parse_tag_result(text: str | None, allowed_tags: list[str]) -> dict[str, str
         if tag != PORE_CLOGGING
         or COMEDOGENICITY_STUDY_MARKER in result.sources[tag].lower()
     }
+
+
+def parse_tag_result(text: str | None, allowed_tags: list[str]) -> dict[str, str]:
+    try:
+        payload = extract_json(text)
+    except json.JSONDecodeError as error:
+        raise TagValidationError(str(error)) from error
+    return _validate_tag_payload(payload, allowed_tags)
+
+
+def parse_tag_batch_result(
+    text: str | None, allowed_tags: list[str], expected_ids: list[str]
+) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    return _parse_batch_items(
+        text, "ingredient_id", expected_ids, lambda payload: _validate_tag_payload(payload, allowed_tags)
+    )
 
 
 def candidates(limit: int) -> list[dict[str, Any]]:
@@ -298,14 +390,20 @@ def resolve_source(text: str, context: dict[str, Any]) -> dict[str, str]:
     )
 
 
-def build_params(prompt: str) -> dict[str, Any]:
+def build_params(prompt: str, batch_size: int = 1) -> dict[str, Any]:
     s = settings()
     return {
         "model": s.tag_model,
-        "max_tokens": s.tag_max_tokens,
+        "max_tokens": min(s.tag_max_tokens * max(batch_size, 1), MAX_BATCH_TOKENS),
         "temperature": 0.0,
         "messages": [{"role": "user", "content": prompt}],
     }
+
+
+def _batches(rows: list[dict[str, Any]], batch_size: int) -> list[list[dict[str, Any]]]:
+    if batch_size < 1:
+        raise ValueError("batch_size must be at least 1")
+    return [rows[index : index + batch_size] for index in range(0, len(rows), batch_size)]
 
 
 def write(origin: str, run: TagRun, *, dry_run: bool) -> TagRun:
@@ -318,35 +416,58 @@ def write(origin: str, run: TagRun, *, dry_run: bool) -> TagRun:
     return run
 
 
-def run_import(limit: int, *, dry_run: bool) -> TagRun:
+def run_import(limit: int, *, dry_run: bool, publish: bool = False) -> TagRun:
     rows = candidates(limit)
     run = TagRun(proposals=import_proposals(rows), counters={"candidates": len(rows)})
-    return write("import", run, dry_run=dry_run)
+    write("import", run, dry_run=dry_run)
+    if publish:
+        run.counters["published"] = (
+            0
+            if dry_run or not run.proposals
+            else db.publish_import_ingredient_tags(
+                [
+                    {"ingredient_id": proposal.ingredient_id, "tag": proposal.tag}
+                    for proposal in run.proposals
+                ]
+            )
+        )
+    return run
 
 
-def run_llm(limit: int, *, dry_run: bool) -> TagRun:
+def run_llm(limit: int, *, dry_run: bool, batch_size: int = DEFAULT_BATCH_SIZE) -> TagRun:
     catalog = db.fetch_active_tag_catalog()
     allowed = [row["slug"] for row in catalog]
     rows = candidates(limit)
     run = TagRun(counters={"candidates": len(rows), "rejected": 0, "failed": 0})
-    for row in rows:
-        context = tag_context(row)
+    for batch in _batches(rows, batch_size):
+        contexts = {row["ingredient_id"]: tag_context(row) for row in batch}
+        items = [(row["ingredient_id"], contexts[row["ingredient_id"]]) for row in batch]
         try:
-            text = llm_batch.sync_message(build_params(render_tag_prompt(catalog, context)))
+            text = llm_batch.sync_message(
+                build_params(render_tag_batch_prompt(catalog, items), len(batch))
+            )
         except (AnthropicError, HTTPError) as error:
-            log.warning("tagging %s failed: %s", row["inci_name"], error)
-            run.counters["failed"] += 1
+            log.warning("tagging batch of %d ingredients failed: %s", len(batch), error)
+            run.counters["failed"] += len(batch)
             continue
-        try:
-            tags = parse_tag_result(text, allowed)
-        except TagValidationError as error:
-            log.warning("tagging %s rejected: %s", row["inci_name"], error)
-            run.counters["rejected"] += 1
-            continue
-        run.proposals.extend(
-            Proposal(row["ingredient_id"], row["inci_name"], tag, resolve_source(source, context))
-            for tag, source in tags.items()
+        valid, errors = parse_tag_batch_result(
+            text, allowed, [row["ingredient_id"] for row in batch]
         )
+        for row in batch:
+            ingredient_id = row["ingredient_id"]
+            if ingredient_id not in valid:
+                log.warning(
+                    "tagging %s rejected: %s",
+                    row["inci_name"],
+                    errors.get(ingredient_id, "invalid_tag_result"),
+                )
+                run.counters["rejected"] += 1
+                continue
+            context = contexts[ingredient_id]
+            run.proposals.extend(
+                Proposal(ingredient_id, row["inci_name"], tag, resolve_source(source, context))
+                for tag, source in valid[ingredient_id].items()
+            )
     return write("llm", run, dry_run=dry_run)
 
 
@@ -366,7 +487,9 @@ def write_review_report(path: Path, entries: list[ReviewEntry]) -> None:
     path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def run_review(*, publish: bool, report_path: Path | None = None) -> ReviewRun:
+def run_review(
+    *, publish: bool, report_path: Path | None = None, batch_size: int = DEFAULT_BATCH_SIZE
+) -> ReviewRun:
     rows = db.fetch_draft_tags_for_review()
     run = ReviewRun(
         counters={
@@ -380,75 +503,84 @@ def run_review(*, publish: bool, report_path: Path | None = None) -> ReviewRun:
             "failed": 0,
         }
     )
+    eligible: list[dict[str, Any]] = []
     for row in rows:
         if row.get("origin") not in REVIEW_ORIGINS or row.get("review_status", "draft") != "draft":
             run.counters["skipped"] += 1
             continue
-        run.counters["drafts"] += 1
-        context = review_context(row)
+        eligible.append(row)
+    run.counters["drafts"] = len(eligible)
+    for batch in _batches(eligible, batch_size):
+        items = [(row["tag_id"], review_context(row)) for row in batch]
         try:
-            text = llm_batch.sync_message(build_params(render_review_prompt(context)))
+            text = llm_batch.sync_message(
+                build_params(render_review_batch_prompt(items), len(batch))
+            )
         except (AnthropicError, HTTPError) as error:
-            log.warning("reviewing %s/%s failed: %s", row["inci_name"], row["tag"], error)
-            run.counters["failed"] += 1
+            log.warning("reviewing batch of %d tags failed: %s", len(batch), error)
+            for row in batch:
+                run.counters["failed"] += 1
+                run.entries.append(
+                    ReviewEntry(
+                        row["tag_id"],
+                        row["inci_name"],
+                        row["tag"],
+                        row["origin"],
+                        row["source"],
+                        "failed",
+                        str(error)[:REVIEW_RATIONALE_MAX_LEN],
+                    )
+                )
+            continue
+        valid, errors = parse_review_batch_result(text, [row["tag_id"] for row in batch])
+        for row in batch:
+            tag_id = row["tag_id"]
+            if tag_id not in valid:
+                detail = errors.get(tag_id, "invalid_tag_result")
+                log.warning("reviewing %s/%s invalid: %s", row["inci_name"], row["tag"], detail)
+                run.counters["invalid"] += 1
+                run.entries.append(
+                    ReviewEntry(
+                        tag_id,
+                        row["inci_name"],
+                        row["tag"],
+                        row["origin"],
+                        row["source"],
+                        "invalid",
+                        detail[:REVIEW_RATIONALE_MAX_LEN],
+                    )
+                )
+                continue
+            verdict = valid[tag_id]
+            if (
+                row["tag"] == PORE_CLOGGING
+                and verdict.approve
+                and not has_comedogenicity_study(row.get("source"))
+            ):
+                verdict = ReviewResult(approve=False, rationale=PORE_CLOGGING_RATIONALE)
+            if verdict.approve:
+                run.counters["approved"] += 1
+                if publish:
+                    db.ai_publish_ingredient_tag(tag_id, verdict.rationale)
+                    run.counters["published"] += 1
+                decision = "approved"
+            else:
+                run.counters["rejected"] += 1
+                if publish:
+                    db.ai_reject_ingredient_tag(tag_id, verdict.rationale)
+                    run.counters["recorded_rejections"] += 1
+                decision = "rejected"
             run.entries.append(
                 ReviewEntry(
-                    row["tag_id"],
+                    tag_id,
                     row["inci_name"],
                     row["tag"],
                     row["origin"],
                     row["source"],
-                    "failed",
-                    str(error)[:REVIEW_RATIONALE_MAX_LEN],
+                    decision,
+                    verdict.rationale,
                 )
             )
-            continue
-        try:
-            verdict = parse_review_result(text)
-        except TagValidationError as error:
-            log.warning("reviewing %s/%s invalid: %s", row["inci_name"], row["tag"], error)
-            run.counters["invalid"] += 1
-            run.entries.append(
-                ReviewEntry(
-                    row["tag_id"],
-                    row["inci_name"],
-                    row["tag"],
-                    row["origin"],
-                    row["source"],
-                    "invalid",
-                    str(error)[:REVIEW_RATIONALE_MAX_LEN],
-                )
-            )
-            continue
-        if (
-            row["tag"] == PORE_CLOGGING
-            and verdict.approve
-            and not has_comedogenicity_study(row.get("source"))
-        ):
-            verdict = ReviewResult(approve=False, rationale=PORE_CLOGGING_RATIONALE)
-        if verdict.approve:
-            run.counters["approved"] += 1
-            if publish:
-                db.ai_publish_ingredient_tag(row["tag_id"], verdict.rationale)
-                run.counters["published"] += 1
-            decision = "approved"
-        else:
-            run.counters["rejected"] += 1
-            if publish:
-                db.ai_reject_ingredient_tag(row["tag_id"], verdict.rationale)
-                run.counters["recorded_rejections"] += 1
-            decision = "rejected"
-        run.entries.append(
-            ReviewEntry(
-                row["tag_id"],
-                row["inci_name"],
-                row["tag"],
-                row["origin"],
-                row["source"],
-                decision,
-                verdict.rationale,
-            )
-        )
     if report_path is not None:
         write_review_report(report_path, run.entries)
     return run

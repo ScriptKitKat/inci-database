@@ -2,7 +2,7 @@
 
 `run` executes one full worker tick (the GitHub Actions cron entrypoint);
 `submit` creates a submission row for testing or manual entry;
-`tags import` and `tags llm` draft ingredient tags for curator review.
+`tags import`, `tags llm` and `tags review` manage deterministic and LLM ingredient tags.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .ingredient_tags import ReviewRun, TagRun
 
 app = typer.Typer(help="User-submission product verification pipeline.")
-tags_app = typer.Typer(help="Draft ingredient tags for curator review.")
+tags_app = typer.Typer(help="Import, draft, and review ingredient tags.")
 app.add_typer(tags_app, name="tags")
 
 STAGE_ORDER = ("poll", "intake", "submit_batch", "apply", "describe", "enrich", "purge")
@@ -83,8 +83,11 @@ def submit(
     typer.echo(row["id"])
 
 
-def _echo_tag_run(run: TagRun, dry_run: bool) -> None:
-    verb = "would draft" if dry_run else "draft"
+def _echo_tag_run(run: TagRun, dry_run: bool, *, publish: bool = False) -> None:
+    if publish:
+        verb = "would publish" if dry_run else "publish"
+    else:
+        verb = "would draft" if dry_run else "draft"
     for proposal in run.proposals:
         typer.echo(f"{verb}: {proposal.inci_name}: {proposal.tag} ({proposal.source['name']})")
     typer.echo(f"tags: {run.counters}")
@@ -98,9 +101,15 @@ def _echo_review_run(run: ReviewRun, report: Path) -> None:
 
 
 LIMIT_OPTION = typer.Option(100, "--limit", min=0, help="Top N ingredients by published use.")
-DRY_RUN_OPTION = typer.Option(False, "--dry-run", help="Print the drafts and write nothing.")
-PUBLISH_OPTION = typer.Option(
-    False, "--publish", help="Publish approved drafts and record rejections."
+DRY_RUN_OPTION = typer.Option(False, "--dry-run", help="Print the planned changes and write nothing.")
+IMPORT_PUBLISH_OPTION = typer.Option(
+    False, "--publish", help="Publish draft import tags for the selected candidates."
+)
+REVIEW_PUBLISH_OPTION = typer.Option(
+    False, "--publish", help="Publish approved LLM drafts and record rejections."
+)
+BATCH_SIZE_OPTION = typer.Option(
+    20, "--batch-size", min=1, help="Number of ingredients or tags to send per LLM request."
 )
 REPORT_OPTION = typer.Option(
     Path("tag_review_report.json"),
@@ -110,36 +119,55 @@ REPORT_OPTION = typer.Option(
 
 
 @tags_app.command("import")
-def import_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
-    """Draft tags from the vendored EU Annex III list and curated INCI name lists."""
+def import_tags(
+    limit: int = LIMIT_OPTION,
+    dry_run: bool = DRY_RUN_OPTION,
+    publish: bool = IMPORT_PUBLISH_OPTION,
+) -> None:
+    """Draft (and with --publish, publish) tags from EU Annex III and curated INCI name lists."""
     from . import ingredient_tags
 
     _configure_logging()
-    _echo_tag_run(ingredient_tags.run_import(limit, dry_run=dry_run), dry_run)
+    _echo_tag_run(
+        ingredient_tags.run_import(limit, dry_run=dry_run, publish=publish),
+        dry_run,
+        publish=publish,
+    )
 
 
 @tags_app.command("llm")
-def llm_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
-    """Draft tags proposed by the LLM from each ingredient's evidence."""
+def llm_tags(
+    limit: int = LIMIT_OPTION,
+    dry_run: bool = DRY_RUN_OPTION,
+    batch_size: int = BATCH_SIZE_OPTION,
+) -> None:
+    """Draft tags proposed by the LLM in batches from each ingredient's evidence."""
     from . import ingredient_tags
 
     _configure_logging()
-    _echo_tag_run(ingredient_tags.run_llm(limit, dry_run=dry_run), dry_run)
+    _echo_tag_run(
+        ingredient_tags.run_llm(limit, dry_run=dry_run, batch_size=batch_size),
+        dry_run,
+    )
 
 
 @tags_app.command("review")
 def review_tags(
     dry_run: bool = DRY_RUN_OPTION,
-    publish: bool = PUBLISH_OPTION,
+    publish: bool = REVIEW_PUBLISH_OPTION,
     report: Path = REPORT_OPTION,
+    batch_size: int = BATCH_SIZE_OPTION,
 ) -> None:
-    """Review draft import and LLM tags with the LLM and optionally publish them."""
+    """Review draft LLM tags in batches with the LLM and optionally publish them."""
     from . import ingredient_tags
 
     if dry_run == publish:
         raise typer.BadParameter("specify exactly one of --dry-run or --publish")
     _configure_logging()
-    _echo_review_run(ingredient_tags.run_review(publish=publish, report_path=report), report)
+    _echo_review_run(
+        ingredient_tags.run_review(publish=publish, report_path=report, batch_size=batch_size),
+        report,
+    )
 
 
 if __name__ == "__main__":

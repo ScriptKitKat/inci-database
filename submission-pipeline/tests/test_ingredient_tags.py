@@ -96,7 +96,13 @@ def catalog():
 
 @pytest.fixture
 def tag_db(monkeypatch, catalog):
-    state = SimpleNamespace(candidates=[LINALOOL, GLYCERIN], writes=[], requests=[], catalog=catalog)
+    state = SimpleNamespace(
+        candidates=[LINALOOL, GLYCERIN],
+        writes=[],
+        published_imports=[],
+        requests=[],
+        catalog=catalog,
+    )
 
     def fetch_candidates(limit, names):
         state.requests.append((limit, names))
@@ -106,9 +112,14 @@ def tag_db(monkeypatch, catalog):
         state.writes.append((origin, rows))
         return len(rows)
 
+    def publish_imports(rows):
+        state.published_imports.append(rows)
+        return len(rows)
+
     monkeypatch.setattr(db, "fetch_tag_candidates", fetch_candidates)
     monkeypatch.setattr(db, "fetch_active_tag_catalog", lambda: state.catalog)
     monkeypatch.setattr(db, "propose_ingredient_tags", propose)
+    monkeypatch.setattr(db, "publish_import_ingredient_tags", publish_imports)
     return state
 
 
@@ -456,6 +467,67 @@ def test_import_deduplicates_and_is_idempotent(tag_db, monkeypatch):
     assert existing[("parfum-id", "fragrance")]["review_status"] == "draft"
 
 
+def test_import_publish_dry_run_writes_nothing(tag_db):
+    run = ingredient_tags.run_import(25, dry_run=True, publish=True)
+    assert tag_db.writes == []
+    assert tag_db.published_imports == []
+    assert run.counters == {"candidates": 2, "proposed": 2, "written": 0, "published": 0}
+
+
+def test_import_publish_publishes_import_drafts_and_is_idempotent(tag_db, monkeypatch):
+    existing = {
+        ("glycerin-id", "hydrating"): {
+            "origin": "curator",
+            "review_status": "published",
+            "reviewed_by": "Curator",
+            "source": {"name": "Curator note"},
+        }
+    }
+
+    def propose_idempotent(origin, rows):
+        inserted = 0
+        for row in rows:
+            key = (row["ingredient_id"], row["tag"])
+            if key not in existing:
+                existing[key] = {
+                    "origin": origin,
+                    "review_status": "draft",
+                    "reviewed_by": None,
+                    "source": row["source"],
+                }
+                inserted += 1
+        return inserted
+
+    def publish_idempotent(rows):
+        published = 0
+        for row in rows:
+            key = (row["ingredient_id"], row["tag"])
+            entry = existing.get(key)
+            if entry and entry["origin"] == "import" and entry["review_status"] == "draft":
+                entry["review_status"] = "published"
+                entry["reviewed_by"] = "import"
+                published += 1
+        return published
+
+    monkeypatch.setattr(db, "propose_ingredient_tags", propose_idempotent)
+    monkeypatch.setattr(db, "publish_import_ingredient_tags", publish_idempotent)
+    tag_db.candidates = [LINALOOL, GLYCERIN]
+
+    first = ingredient_tags.run_import(100, dry_run=False, publish=True)
+    assert first.counters == {"candidates": 2, "proposed": 2, "written": 1, "published": 1}
+    assert existing[("linalool-id", "fragrance_allergen")]["review_status"] == "published"
+    assert existing[("linalool-id", "fragrance_allergen")]["reviewed_by"] == "import"
+    assert existing[("glycerin-id", "hydrating")] == {
+        "origin": "curator",
+        "review_status": "published",
+        "reviewed_by": "Curator",
+        "source": {"name": "Curator note"},
+    }
+
+    second = ingredient_tags.run_import(100, dry_run=False, publish=True)
+    assert second.counters == {"candidates": 2, "proposed": 2, "written": 0, "published": 0}
+
+
 def test_llm_context_carries_annex_entry_and_sources():
     context = ingredient_tags.tag_context(LINALOOL)
     assert context["annex_iii_entry"]["label"] == "Linalool"
@@ -479,12 +551,29 @@ def llm_response(tags: dict[str, str]) -> str:
     return json.dumps({"tags": list(tags), "sources": tags, "confidence": 0.9})
 
 
-def test_llm_drafts_validated_tags(tag_db, fake_llm):
+def llm_batch_response(items: list[tuple[str, dict[str, str]]]) -> str:
+    return json.dumps([
+        {"ingredient_id": ingredient_id, "tags": list(tags), "sources": tags, "confidence": 0.9}
+        for ingredient_id, tags in items
+    ])
+
+
+def test_llm_drafts_validated_tags(tag_db, fake_llm, monkeypatch):
+    sent = []
+
+    def capture(params):
+        sent.append(params)
+        return fake_llm.sync_message(params)
+
+    monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", capture)
     fake_llm.sync_responses = [
-        llm_response({"fragrance_allergen": "EU 2023/1545 Annex III", "fragrance": "Supplier sheet"}),
-        llm_response({"hydrating": "cosing"}),
+        llm_batch_response([
+            ("linalool-id", {"fragrance_allergen": "EU 2023/1545 Annex III", "fragrance": "Supplier sheet"}),
+            ("glycerin-id", {"hydrating": "cosing"}),
+        ])
     ]
     run = ingredient_tags.run_llm(100, dry_run=False)
+    assert len(sent) == 1
     assert run.counters == {"candidates": 2, "rejected": 0, "failed": 0, "proposed": 3, "written": 3}
     assert tag_db.writes == [("llm", [
         {"ingredient_id": "linalool-id", "tag": "fragrance_allergen",
@@ -497,19 +586,63 @@ def test_llm_drafts_validated_tags(tag_db, fake_llm):
 def test_llm_request_uses_catalog_prompt_and_context(tag_db, fake_llm, monkeypatch):
     sent = []
     monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", lambda params: sent.append(params))
-    tag_db.candidates = [LINALOOL]
-    ingredient_tags.run_llm(1, dry_run=True)
+    tag_db.candidates = [LINALOOL, GLYCERIN]
+    ingredient_tags.run_llm(2, dry_run=True)
+    assert len(sent) == 1
     assert sent[0]["model"] == settings().tag_model
     assert sent[0]["temperature"] == 0.0
     prompt = sent[0]["messages"][0]["content"]
-    context = json.dumps(ingredient_tags.tag_context(LINALOOL), ensure_ascii=False)
-    assert prompt == APPROVED_PROMPT.replace("{{context}}", context)
+    prefix = APPROVED_PROMPT.split("{{context}}", 1)[0]
+    assert prompt.startswith(prefix)
+    payload = [
+        {"ingredient_id": "linalool-id", **ingredient_tags.tag_context(LINALOOL)},
+        {"ingredient_id": "glycerin-id", **ingredient_tags.tag_context(GLYCERIN)},
+    ]
+    assert json.dumps(payload, ensure_ascii=False) in prompt
+
+
+def test_llm_respects_batch_size(tag_db, fake_llm, monkeypatch):
+    sent = []
+
+    def capture(params):
+        sent.append(params)
+        return fake_llm.sync_message(params)
+
+    monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", capture)
+    tag_db.candidates = [LINALOOL, GLYCERIN, AQUA]
+    fake_llm.sync_responses = [
+        llm_batch_response([
+            ("linalool-id", {"fragrance": "CosIng"}),
+            ("glycerin-id", {"hydrating": "CosIng"}),
+        ]),
+        llm_batch_response([("aqua-id", {})]),
+    ]
+    run = ingredient_tags.run_llm(100, dry_run=False, batch_size=2)
+    assert len(sent) == 2
+    assert run.counters == {"candidates": 3, "rejected": 0, "failed": 0, "proposed": 2, "written": 2}
 
 
 def test_llm_rejects_invalid_results_and_drops_unstudied_pore_clogging(tag_db, fake_llm):
     fake_llm.sync_responses = [
-        llm_response({"made_up": "CosIng"}),
-        llm_response({"pore_clogging": "CosIng", "hydrating": "CosIng"}),
+        llm_batch_response([
+            ("linalool-id", {"made_up": "CosIng"}),
+            ("glycerin-id", {"pore_clogging": "CosIng", "hydrating": "CosIng"}),
+        ])
+    ]
+    run = ingredient_tags.run_llm(100, dry_run=False)
+    assert run.counters["rejected"] == 1
+    assert [(p.inci_name, p.tag) for p in run.proposals] == [("Glycerin", "hydrating")]
+
+
+def test_llm_batch_handles_duplicate_unknown_and_non_object_items(tag_db, fake_llm):
+    fake_llm.sync_responses = [
+        json.dumps([
+            "not-an-object",
+            {"ingredient_id": "unknown-id", "tags": ["fragrance"], "sources": {"fragrance": "CosIng"}, "confidence": 0.9},
+            {"ingredient_id": "linalool-id", "tags": ["fragrance"], "sources": {"fragrance": "CosIng"}, "confidence": 0.9},
+            {"ingredient_id": "linalool-id", "tags": ["fragrance"], "sources": {"fragrance": "CosIng"}, "confidence": 0.9},
+            {"ingredient_id": "glycerin-id", "tags": ["hydrating"], "sources": {"hydrating": "CosIng"}, "confidence": 0.9},
+        ])
     ]
     run = ingredient_tags.run_llm(100, dry_run=False)
     assert run.counters["rejected"] == 1
@@ -517,7 +650,9 @@ def test_llm_rejects_invalid_results_and_drops_unstudied_pore_clogging(tag_db, f
 
 
 def test_llm_dry_run_writes_nothing(tag_db, fake_llm):
-    fake_llm.sync_responses = [llm_response({"fragrance": "CosIng"}), None]
+    fake_llm.sync_responses = [
+        llm_batch_response([("linalool-id", {"fragrance": "CosIng"})])
+    ]
     run = ingredient_tags.run_llm(100, dry_run=True)
     assert tag_db.writes == []
     assert run.counters == {"candidates": 2, "rejected": 1, "failed": 0, "proposed": 1, "written": 0}
@@ -540,15 +675,41 @@ def test_cli_wiring(tag_db, fake_llm):
     assert "would draft: Glycerin: hydrating (Glowly curated INCI list" in result.stdout
     assert "tags: {'candidates': 2, 'proposed': 2, 'written': 0}" in result.stdout
     assert tag_db.requests[0][0] == 5
-    fake_llm.sync_responses = [llm_response({"fragrance": "CosIng"}), llm_response({})]
-    result = CliRunner().invoke(cli.app, ["tags", "llm"])
+
+    pub_dry = CliRunner().invoke(
+        cli.app, ["tags", "import", "--limit", "5", "--publish", "--dry-run"]
+    )
+    assert pub_dry.exit_code == 0, pub_dry.output
+    assert "would publish: Linalool: fragrance_allergen" in pub_dry.stdout
+    assert tag_db.writes == []
+    assert tag_db.published_imports == []
+
+    pub = CliRunner().invoke(cli.app, ["tags", "import", "--limit", "5", "--publish"])
+    assert pub.exit_code == 0, pub.output
+    assert "publish: Linalool: fragrance_allergen" in pub.stdout
+    assert len(tag_db.published_imports) == 1
+
+    fake_llm.sync_responses = [
+        llm_batch_response([
+            ("linalool-id", {"fragrance": "CosIng"}),
+            ("glycerin-id", {}),
+        ])
+    ]
+    result = CliRunner().invoke(cli.app, ["tags", "llm", "--batch-size", "10"])
     assert result.exit_code == 0, result.output
     assert "draft: Linalool: fragrance (CosIng)" in result.stdout
     assert tag_db.writes[-1][0] == "llm"
-    help_out = CliRunner().invoke(
-        cli.app, ["tags", "llm", "--help"], env={"NO_COLOR": "1", "TERM": "dumb"}
-    ).stdout
-    assert "--dry-run" in re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", help_out)
+    for subcommand, expected_flag in (
+        ("import", "--publish"),
+        ("llm", "--batch-size"),
+        ("review", "--batch-size"),
+    ):
+        help_out = CliRunner().invoke(
+            cli.app, ["tags", subcommand, "--help"], env={"NO_COLOR": "1", "TERM": "dumb"}
+        ).stdout
+        clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", help_out)
+        assert "--dry-run" in clean
+        assert expected_flag in clean
 
 
 def test_cli_rejects_negative_limit(tag_db):
@@ -561,17 +722,23 @@ def test_db_calls(monkeypatch):
 
     def rpc(name, arguments):
         calls.append((name, arguments))
-        return SimpleNamespace(execute=lambda: SimpleNamespace(data=2 if name.startswith("propose") else []))
+        return SimpleNamespace(
+            execute=lambda: SimpleNamespace(
+                data=2 if name.startswith(("propose", "publish_import")) else []
+            )
+        )
 
     monkeypatch.setattr(db, "client", lambda: SimpleNamespace(rpc=rpc))
     assert db.fetch_tag_candidates(10, ["Linalool"]) == []
     assert db.propose_ingredient_tags("import", [{"tag": "x"}]) == 2
+    assert db.publish_import_ingredient_tags([{"ingredient_id": "i1", "tag": "x"}]) == 2
     assert db.fetch_draft_tags_for_review() == []
     db.ai_publish_ingredient_tag("tag-1", "Supported by Annex III")
     db.ai_reject_ingredient_tag("tag-2", "Not supported")
     assert calls == [
         ("ingredient_tag_candidates", {"p_limit": 10, "p_names": ["Linalool"]}),
         ("propose_ingredient_tags", {"p_origin": "import", "p_tags": [{"tag": "x"}]}),
+        ("publish_import_ingredient_tags", {"p_tags": [{"ingredient_id": "i1", "tag": "x"}]}),
         ("ingredient_tag_review_candidates", {}),
         ("ai_publish_ingredient_tag", {"p_tag_id": "tag-1", "p_rationale": "Supported by Annex III"}),
         ("ai_reject_ingredient_tag", {"p_tag_id": "tag-2", "p_rationale": "Not supported"}),
@@ -609,10 +776,13 @@ REVIEW_DRAFT_LLM = {
 }
 
 
+REVIEW_DRAFT_LLM_LINALOOL = REVIEW_DRAFT_IMPORT | {"origin": "llm"}
+
+
 @pytest.fixture
 def review_db(monkeypatch):
     state = SimpleNamespace(
-        drafts=[REVIEW_DRAFT_IMPORT, REVIEW_DRAFT_LLM],
+        drafts=[REVIEW_DRAFT_LLM_LINALOOL, REVIEW_DRAFT_LLM],
         published=[],
         rejected=[],
     )
@@ -626,8 +796,11 @@ def review_db(monkeypatch):
     return state
 
 
-def review_response(approve: bool, rationale: str) -> str:
-    return json.dumps({"approve": approve, "rationale": rationale})
+def review_batch_response(items: list[tuple[str, bool, str]]) -> str:
+    return json.dumps([
+        {"tag_id": tag_id, "approve": approve, "rationale": rationale}
+        for tag_id, approve, rationale in items
+    ])
 
 
 def test_parse_review_result_valid():
@@ -671,8 +844,10 @@ def test_review_dry_run_calls_model_writes_nothing_and_writes_json_report(
 
     monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", capture)
     fake_llm.sync_responses = [
-        review_response(True, "Listed in EU Annex III"),
-        review_response(False, "Glycerin is a humectant, not a drying alcohol"),
+        review_batch_response([
+            ("tag-linalool", True, "Listed in EU Annex III"),
+            ("tag-glycerin", False, "Glycerin is a humectant, not a drying alcohol"),
+        ])
     ]
     report = tmp_path / "review.json"
     run = ingredient_tags.run_review(publish=False, report_path=report)
@@ -688,18 +863,20 @@ def test_review_dry_run_calls_model_writes_nothing_and_writes_json_report(
         "invalid": 0,
         "failed": 0,
     }
-    assert len(sent) == 2
+    assert len(sent) == 1
     assert sent[0]["model"] == settings().tag_model
     assert sent[0]["temperature"] == 0.0
     assert "Linalool" in sent[0]["messages"][0]["content"]
     assert "fragrance_allergen" in sent[0]["messages"][0]["content"]
+    assert "tag-linalool" in sent[0]["messages"][0]["content"]
+    assert "tag-glycerin" in sent[0]["messages"][0]["content"]
     rows = json.loads(report.read_text(encoding="utf-8"))
     assert rows == [
         {
             "ingredient": "Linalool",
             "tag": "fragrance_allergen",
-            "origin": "import",
-            "source": REVIEW_DRAFT_IMPORT["source"],
+            "origin": "llm",
+            "source": REVIEW_DRAFT_LLM_LINALOOL["source"],
             "decision": "approved",
             "rationale": "Listed in EU Annex III",
         },
@@ -714,24 +891,27 @@ def test_review_dry_run_calls_model_writes_nothing_and_writes_json_report(
     ]
 
 
-def test_review_publish_writes_decisions_skips_curator_and_published_and_writes_csv(
+def test_review_publish_writes_decisions_skips_import_curator_and_published_and_writes_csv(
     review_db, fake_llm, tmp_path
 ):
     review_db.drafts = [
-        REVIEW_DRAFT_IMPORT,
+        REVIEW_DRAFT_LLM_LINALOOL,
         REVIEW_DRAFT_LLM,
-        REVIEW_DRAFT_IMPORT | {"tag_id": "tag-curator", "origin": "curator"},
-        REVIEW_DRAFT_IMPORT | {"tag_id": "tag-published", "review_status": "published"},
+        REVIEW_DRAFT_IMPORT | {"tag_id": "tag-import"},
+        REVIEW_DRAFT_LLM | {"tag_id": "tag-curator", "origin": "curator"},
+        REVIEW_DRAFT_LLM | {"tag_id": "tag-published", "review_status": "published"},
     ]
     fake_llm.sync_responses = [
-        review_response(True, "Listed in EU Annex III"),
-        review_response(False, "Glycerin is not a drying alcohol"),
+        review_batch_response([
+            ("tag-linalool", True, "Listed in EU Annex III"),
+            ("tag-glycerin", False, "Glycerin is not a drying alcohol"),
+        ])
     ]
     report = tmp_path / "review.csv"
     run = ingredient_tags.run_review(publish=True, report_path=report)
     assert run.counters == {
         "drafts": 2,
-        "skipped": 2,
+        "skipped": 3,
         "approved": 1,
         "rejected": 1,
         "published": 1,
@@ -744,9 +924,24 @@ def test_review_publish_writes_decisions_skips_curator_and_published_and_writes_
     with report.open(encoding="utf-8", newline="") as handle:
         csv_rows = list(csv.DictReader(handle))
     assert [(r["ingredient"], r["tag"], r["origin"], r["decision"]) for r in csv_rows] == [
-        ("Linalool", "fragrance_allergen", "import", "approved"),
+        ("Linalool", "fragrance_allergen", "llm", "approved"),
         ("Glycerin", "drying_alcohol", "llm", "rejected"),
     ]
+
+
+def test_review_partial_invalid_batch_keeps_good_items(review_db, fake_llm):
+    fake_llm.sync_responses = [
+        json.dumps([
+            {"tag_id": "tag-linalool", "approve": True, "rationale": "Listed in EU Annex III"},
+            {"tag_id": "tag-glycerin", "approve": "yes", "rationale": "bad type"},
+        ])
+    ]
+    run = ingredient_tags.run_review(publish=True)
+    assert run.counters["approved"] == 1
+    assert run.counters["published"] == 1
+    assert run.counters["invalid"] == 1
+    assert review_db.published == [("tag-linalool", "Listed in EU Annex III")]
+    assert review_db.rejected == []
 
 
 def test_review_never_approves_pore_clogging_without_comedogenicity_study(review_db, fake_llm):
@@ -767,8 +962,10 @@ def test_review_never_approves_pore_clogging_without_comedogenicity_study(review
     }
     review_db.drafts = [unstudied, studied]
     fake_llm.sync_responses = [
-        review_response(True, "Model mistakenly approved"),
-        review_response(True, "Supported by Fulton 1984 comedogenicity study"),
+        review_batch_response([
+            ("tag-pore-bad", True, "Model mistakenly approved"),
+            ("tag-pore-ok", True, "Supported by Fulton 1984 comedogenicity study"),
+        ])
     ]
     run = ingredient_tags.run_review(publish=True)
     assert review_db.published == [("tag-pore-ok", "Supported by Fulton 1984 comedogenicity study")]
@@ -784,8 +981,11 @@ def test_review_counts_invalid_and_failed_responses(review_db, fake_llm, monkeyp
         return reply
 
     monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", responder)
-    fake_llm.sync_responses = ['{"approve": "yes", "rationale": "bad type"}', "RAISE"]
-    run = ingredient_tags.run_review(publish=True)
+    fake_llm.sync_responses = [
+        '[{"tag_id": "tag-linalool", "approve": "yes", "rationale": "bad type"}]',
+        "RAISE",
+    ]
+    run = ingredient_tags.run_review(publish=True, batch_size=1)
     assert run.counters["invalid"] == 1
     assert run.counters["failed"] == 1
     assert review_db.published == []
@@ -797,10 +997,12 @@ def test_cli_review_requires_exactly_one_mode(review_db, fake_llm, tmp_path, mon
     assert CliRunner().invoke(cli.app, ["tags", "review"]).exit_code != 0
     assert CliRunner().invoke(cli.app, ["tags", "review", "--dry-run", "--publish"]).exit_code != 0
     fake_llm.sync_responses = [
-        review_response(True, "Annex III match"),
-        review_response(False, "Not a drying alcohol"),
+        review_batch_response([
+            ("tag-linalool", True, "Annex III match"),
+            ("tag-glycerin", False, "Not a drying alcohol"),
+        ])
     ]
-    dry = CliRunner().invoke(cli.app, ["tags", "review", "--dry-run"])
+    dry = CliRunner().invoke(cli.app, ["tags", "review", "--dry-run", "--batch-size", "10"])
     assert dry.exit_code == 0, dry.output
     assert "approved: Linalool: fragrance_allergen" in dry.stdout
     assert "review: " in dry.stdout
@@ -809,8 +1011,10 @@ def test_cli_review_requires_exactly_one_mode(review_db, fake_llm, tmp_path, mon
     assert review_db.rejected == []
 
     fake_llm.sync_responses = [
-        review_response(True, "Annex III match"),
-        review_response(False, "Not a drying alcohol"),
+        review_batch_response([
+            ("tag-linalool", True, "Annex III match"),
+            ("tag-glycerin", False, "Not a drying alcohol"),
+        ])
     ]
     custom_report = tmp_path / "out.csv"
     pub = CliRunner().invoke(
