@@ -40,7 +40,7 @@ SELECT results_eq($$SELECT slug, kind, sort_order FROM ingredient_tag_catalog OR
   $$VALUES ('fragrance', 'watch', 10), ('fragrance_allergen', 'watch', 20), ('essential_oil', 'watch', 30), ('drying_alcohol', 'watch', 40),
     ('sensitizing_preservative', 'watch', 50), ('pore_clogging', 'watch', 60), ('exfoliating_acid', 'active', 70), ('retinoid', 'active', 80),
     ('brightening', 'active', 90), ('hydrating', 'active', 100)$$, 'catalog is seeded in prompt order');
-SELECT ok(bool_and(requires_citation) AND bool_and(active), 'every seeded tag requires a citation and is active') FROM ingredient_tag_catalog;
+SELECT ok(bool_and(requires_citation = (slug = 'pore_clogging')) AND bool_and(active), 'only pore_clogging requires a citation and every seeded tag is active') FROM ingredient_tag_catalog;
 SELECT results_eq($$SELECT caution_for_skin_types, caution_for_concerns, caution_if_sensitive FROM ingredient_tag_catalog WHERE slug = 'pore_clogging'$$,
   $$VALUES (ARRAY['oily'], ARRAY['acne', 'clogged_pores'], false)$$, 'pore_clogging cautions oily and acne-prone skin');
 SELECT throws_ok($$INSERT INTO ingredient_tag_catalog(slug, label, kind, description, sort_order, good_for_concerns) VALUES ('zz_bad', 'Bad', 'active', 'Bad', 1, '{sunburn}')$$,
@@ -106,8 +106,6 @@ SELECT is((SELECT source FROM ingredient_tags WHERE ingredient_id = '65000000-00
 SELECT throws_ok($$SELECT publish_ingredient_tag('65000000-0000-0000-0000-000000000101', 'fragrance_allergen', 'Reviewer')$$,
   'P0001', 'add a source name before publishing the fragrance_allergen tag', 'publish refused with a blank source');
 SELECT lives_ok($$SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000101', 'fragrance_allergen', '{"name":" EU 2023/1545 Annex III "}', 'Reviewer')$$, 'curator names a source');
-SELECT throws_ok($$SELECT publish_ingredient_tag('65000000-0000-0000-0000-000000000101', 'fragrance_allergen', 'Reviewer')$$,
-  'P0001', 'the fragrance_allergen tag needs a cited source with a url or reference before publishing', 'publish refused without a citation');
 SELECT lives_ok($$SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000101', 'fragrance_allergen', '{"name":"EU 2023/1545 Annex III","url":"https://eur-lex.europa.eu/eli/reg/2023/1545/oj"}', 'Reviewer')$$, 'curator cites the source');
 SELECT is(pg_temp.visible_tags('anon', '65000000-0000-0000-0000-000000000101'), '{}'::TEXT[], 'drafts are invisible to anon');
 SELECT is(pg_temp.visible_tags('authenticated', '65000000-0000-0000-0000-000000000101'), '{}'::TEXT[], 'drafts are invisible to app users');
@@ -237,8 +235,6 @@ SELECT throws_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_i
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub', '', true);
 
-SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('hydrating'), 'Glycerin is a humectant'),
-  'P0001', 'the hydrating tag needs a cited source with a url or reference before publishing', 'AI publish uses the citation guard');
 SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('pore_clogging'), 'Listed as comedogenic'),
   'P0001', 'the pore_clogging tag needs a cited comedogenicity study before publishing', 'AI publish needs a comedogenicity study for pore_clogging');
 SELECT throws_ok(format('SELECT publish_ingredient_tag(%L, %L, %L)', '65000000-0000-0000-0000-000000000104', 'pore_clogging', 'Reviewer'),
@@ -284,6 +280,17 @@ SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredie
 SELECT lives_ok($$SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', '{"name":"Fulton 1984 comedogenicity study","reference":"J Soc Cosmet Chem 35:1"}', 'Reviewer')$$,
   'curator cites a comedogenicity study');
 SELECT lives_ok($$SELECT publish_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', 'Reviewer')$$, 'studied pore_clogging publishes');
+SELECT lives_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('hydrating'), 'Glycerin is a humectant'),
+  'AI publishes hydrating with a name-only source');
+SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('hydrating')$$,
+  $$VALUES ('published', 'ai-review', 'Glycerin is a humectant')$$, 'hydrating publishes without url or reference');
+SELECT is(propose_ingredient_tags('llm', '[{"ingredient_id":"65000000-0000-0000-0000-000000000102","tag":"pore_clogging","source":{"name":"Fulton 1984 comedogenicity study"}}]'),
+  1, 'llm drafts uncited pore_clogging');
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)',
+    (SELECT id FROM ingredient_tags WHERE ingredient_id = '65000000-0000-0000-0000-000000000102' AND tag = 'pore_clogging'),
+    'Listed in comedogenicity study'),
+  'P0001', 'the pore_clogging tag needs a cited source with a url or reference before publishing',
+  'pore_clogging still requires a url or reference');
 
 SELECT is(publish_import_ingredient_tags('[
     {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"fragrance"},
@@ -307,8 +314,8 @@ SELECT is(propose_ingredient_tags('import', '[
     {"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"hydrating","source":{"name":"Uncited list"}},
     {"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"pore_clogging","source":{"name":"CosIng","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}}]'),
   2, 'uncited and unstudied import drafts');
-SELECT throws_ok($$SELECT publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"hydrating"}]')$$,
-  'P0001', 'the hydrating tag needs a cited source with a url or reference before publishing', 'import publish enforces citation guard');
+SELECT is(publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"hydrating"}]'),
+  1, 'import publishes hydrating with a name-only source');
 SELECT throws_ok($$SELECT publish_import_ingredient_tags('[{"ingredient_id":"65000000-0000-0000-0000-000000000105","tag":"pore_clogging"}]')$$,
   'P0001', 'the pore_clogging tag needs a cited comedogenicity study before publishing', 'import publish enforces comedogenicity study guard');
 INSERT INTO ingredient_tags(ingredient_id, tag, source, origin) VALUES ('65000000-0000-0000-0000-000000000105', 'fragrance', NULL, 'import');
