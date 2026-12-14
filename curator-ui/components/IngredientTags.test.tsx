@@ -13,10 +13,10 @@ const catalog: IngredientTagCatalogEntry[] = [
   { slug: "old_tag", label: "Old tag", kind: "watch", active: false },
 ];
 const draft: IngredientTag = {
-  tag: "fragrance_allergen", origin: "import", review_status: "draft", reviewed_by: null, reviewed_at: null,
+  tag: "fragrance_allergen", origin: "import", review_status: "draft", reviewed_by: null, reviewed_at: null, review_note: null,
   source: { name: "Commission Regulation (EU) 2023/1545", url: "https://eur-lex.europa.eu/eli/reg/2023/1545/oj", reference: "Annex III: Linalool" },
 };
-const published: IngredientTag = { tag: "hydrating", origin: "curator", review_status: "published", reviewed_by: "Reviewer", reviewed_at: "2026-12-13T00:00:00Z", source: { name: "CosIng", reference: "Glycerin" } };
+const published: IngredientTag = { tag: "hydrating", origin: "curator", review_status: "published", reviewed_by: "Reviewer", reviewed_at: "2026-12-13T00:00:00Z", review_note: null, source: { name: "CosIng", reference: "Glycerin" } };
 afterEach(cleanup);
 beforeEach(() => { vi.resetAllMocks(); mocks.edit.mockResolvedValue({ ok: true }); });
 function open(tags: IngredientTag[] = [draft, published], retired = false) {
@@ -33,6 +33,18 @@ it("lists draft and published tags with origin, status and source", () => {
   expect(second).toHaveTextContent("Hydrating (active) · Published by Reviewer · Curator");
   expect(within(second).queryByRole("button", { name: "Publish hydrating" })).toBeNull();
   expect(within(second).queryByRole("button", { name: "Remove draft hydrating" })).toBeNull();
+});
+
+it("shows reviewed_by and review rationale on AI-published tags and rejected drafts", () => {
+  open([
+    { ...published, origin: "import", reviewed_by: "ai-review", review_note: "Listed as a humectant in CosIng" },
+    { ...draft, review_note: "Not an Annex III fragrance allergen" },
+  ]);
+  const [aiPublished, rejectedDraft] = screen.getAllByRole("listitem");
+  expect(aiPublished).toHaveTextContent("Published by ai-review");
+  expect(aiPublished).toHaveTextContent("Review rationale: Listed as a humectant in CosIng");
+  expect(rejectedDraft).toHaveTextContent("Draft");
+  expect(rejectedDraft).toHaveTextContent("AI review rejected: Not an Annex III fragrance allergen");
 });
 
 it("shows the empty state", () => {

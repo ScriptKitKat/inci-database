@@ -30,7 +30,7 @@ export async function getIngredientWorkspace(id: string): Promise<IngredientWork
     db.from("ingredient_aliases").select("alias, alias_type, language").eq("ingredient_id", id).order("alias").order("language"),
     db.from("product_ingredients").select("products!inner(id, name, published)").eq("ingredient_id", id)
       .returns<{ products: { id: string; name: string; published: boolean } }[]>(),
-    db.from("ingredient_tags").select("tag, source, origin, review_status, reviewed_by, reviewed_at").eq("ingredient_id", id).order("tag").returns<IngredientTag[]>(),
+    db.from("ingredient_tags").select("tag, source, origin, review_status, reviewed_by, reviewed_at, review_note").eq("ingredient_id", id).order("tag").returns<IngredientTag[]>(),
     db.from("ingredient_tag_catalog").select("slug, label, kind, active").order("sort_order").order("slug").returns<IngredientTagCatalogEntry[]>(),
     db.from("curator_audit").select(historyColumns).eq("entity_type", "ingredient").eq("entity_id", id).order("seq", { ascending: false }),
   ]);

@@ -40,6 +40,7 @@ export function IngredientTags({ ingredientId, retired, tags, catalog }: { ingre
       <br />Source: {entry.source?.name || "None"}
       {entry.source?.url && <> · <a href={entry.source.url} target="_blank" rel="noreferrer">{entry.source.url}</a></>}
       {entry.source?.reference && <> · {entry.source.reference}</>}
+      {entry.review_note && <><br />{entry.review_status === "published" ? "Review rationale" : "AI review rejected"}: {entry.review_note}</>}
       <div className="tag-actions">
         {editable && <button type="button" className="small" disabled={busy} onClick={() => setDraft({ tag: entry.tag, name: entry.source?.name || "", url: entry.source?.url || "", reference: entry.source?.reference || "" })}>Edit {entry.tag}</button>}
         {entry.review_status === "draft"

@@ -124,6 +124,7 @@ export type IngredientTag = {
   review_status: "draft" | "published";
   reviewed_by: string | null;
   reviewed_at: string | null;
+  review_note: string | null;
 };
 export type IngredientTagCatalogEntry = { slug: string; label: string; kind: "watch" | "active"; active: boolean };
 
