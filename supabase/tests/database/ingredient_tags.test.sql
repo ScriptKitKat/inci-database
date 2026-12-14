@@ -189,8 +189,8 @@ INSERT INTO ingredients(id, inci_name, slug) VALUES
   ('65000000-0000-0000-0000-000000000107', 'Zztags Parfum (Fragrance)', 'zztags-parfum-fragrance');
 INSERT INTO ingredient_aliases(ingredient_id, alias) VALUES ('65000000-0000-0000-0000-000000000107', 'Zztags Aroma');
 SELECT results_eq($$SELECT c->>'inci_name', c->'matched_names' FROM jsonb_array_elements(ingredient_tag_candidates(0,
-    ARRAY['Zztags Alcohol', 'Zztags Aroma', 'Zztags Parfum/Fragrance', 'ZZTAGS PARFUM (FRAGRANCE)'])) c$$,
-  $$VALUES ('Zztags Parfum (Fragrance)', '["Zztags Parfum/Fragrance", "ZZTAGS PARFUM (FRAGRANCE)", "Zztags Aroma"]'::JSONB)$$,
+    ARRAY['Zztags Alcohol', 'Zztags Aroma', 'Zztags Parfum / Fragrance', 'ZZTAGS PARFUM (FRAGRANCE)'])) c$$,
+  $$VALUES ('Zztags Parfum (Fragrance)', '["Zztags Parfum / Fragrance", "ZZTAGS PARFUM (FRAGRANCE)", "Zztags Aroma"]'::JSONB)$$,
   'every normalized name and alias match is returned, exact matches first, and fatty alcohols never match plain alcohol');
 
 SELECT lives_ok($$SELECT save_ingredient_tag_catalog_entry('zz_soothing', 'Soothing', 'active', 'an ingredient that calms visible redness', '{}', '{}', '{redness}', '{}', false, true, 110, true, 'Reviewer')$$,

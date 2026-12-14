@@ -10,7 +10,10 @@
       "Aroma",
       "Parfum (Fragrance)",
       "Fragrance (Parfum)",
-      "Aroma (Flavor)"
+      "Parfum/Fragrance",
+      "Fragrance/Parfum",
+      "Aroma (Flavor)",
+      "Aroma/Flavor"
     ],
     "essential_oil": [
       "Lavandula Angustifolia Oil",

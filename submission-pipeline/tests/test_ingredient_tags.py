@@ -12,10 +12,13 @@ from submission_pipeline.ingredient_tags import (
     TagValidationError,
     annex_iii,
     catalog_lines,
+    match_names,
+    name_lists,
     parse_tag_result,
     render_tag_prompt,
 )
 from submission_pipeline.llm.prompts import render
+from submission_pipeline.normalize import normalize_name
 
 MIGRATION = (
     Path(__file__).parents[2] / "supabase" / "migrations" / "20261213200000_ingredient_tags.sql"
@@ -51,7 +54,7 @@ LINALOOL = {
     "aliases": ["Linalol"],
     "functions": ["fragrance_perfuming"],
     "cosing_information": {"cas_number": "78-70-6"},
-    "allergen_name": "Linalool",
+    "matched_names": ["Linalool"],
 }
 GLYCERIN = {
     "ingredient_id": "glycerin-id",
@@ -60,7 +63,16 @@ GLYCERIN = {
     "aliases": [],
     "functions": ["humectant"],
     "cosing_information": {},
-    "allergen_name": None,
+    "matched_names": ["Glycerin"],
+}
+AQUA = {
+    "ingredient_id": "aqua-id",
+    "inci_name": "Aqua",
+    "product_count": 120,
+    "aliases": ["Water"],
+    "functions": ["solvent"],
+    "cosing_information": {},
+    "matched_names": [],
 }
 
 
@@ -214,12 +226,16 @@ def test_pore_clogging_needs_a_comedogenicity_study(allowed, source, kept):
 def test_import_dry_run_writes_nothing(tag_db):
     run = ingredient_tags.run_import(25, dry_run=True)
     assert tag_db.writes == []
-    assert tag_db.requests == [(25, annex_iii().names)]
-    assert run.counters == {"candidates": 2, "proposed": 1, "written": 0}
-    assert [(p.ingredient_id, p.tag) for p in run.proposals] == [("linalool-id", "fragrance_allergen")]
+    assert tag_db.requests == [(25, match_names())]
+    assert run.counters == {"candidates": 2, "proposed": 2, "written": 0}
+    assert [(p.ingredient_id, p.tag) for p in run.proposals] == [
+        ("linalool-id", "fragrance_allergen"),
+        ("glycerin-id", "hydrating"),
+    ]
 
 
 def test_import_writes_cited_drafts(tag_db):
+    tag_db.candidates = [LINALOOL, AQUA]
     run = ingredient_tags.run_import(100, dry_run=False)
     assert tag_db.writes == [("import", [{
         "ingredient_id": "linalool-id",
@@ -237,15 +253,204 @@ def test_import_writes_cited_drafts(tag_db):
 
 
 def test_import_maps_alias_matches_to_their_entry(tag_db):
-    tag_db.candidates = [LINALOOL | {"inci_name": "Lavender Oil", "allergen_name": "Lavandula Angustifolia Oil"}]
+    tag_db.candidates = [
+        LINALOOL | {"inci_name": "Lavender Oil", "matched_names": ["Lavandula Angustifolia Oil"]}
+    ]
     run = ingredient_tags.run_import(100, dry_run=True)
-    assert run.proposals[0].source["reference"] == "Annex III: Lavandula Oil/Extract"
+    by_tag = {p.tag: p for p in run.proposals}
+    assert set(by_tag) == {"fragrance_allergen", "essential_oil"}
+    assert by_tag["fragrance_allergen"].source["reference"] == "Annex III: Lavandula Oil/Extract"
+    assert by_tag["essential_oil"].source == {
+        "name": name_lists().citation["name"],
+        "url": "https://ec.europa.eu/growth/tools-databases/cosing/",
+        "reference": "Curated essential_oil list: Lavandula Angustifolia Oil",
+    }
 
 
-def test_import_without_allergens_skips_the_write(tag_db):
-    tag_db.candidates = [GLYCERIN]
+def test_import_without_matches_skips_the_write(tag_db):
+    tag_db.candidates = [AQUA]
     assert ingredient_tags.run_import(100, dry_run=False).counters["written"] == 0
     assert tag_db.writes == []
+
+
+def test_name_lists_cover_all_seven_tags_and_carry_cosing_citation(catalog):
+    lists = name_lists()
+    assert lists.citation["name"].strip()
+    assert lists.citation["url"] == "https://ec.europa.eu/growth/tools-databases/cosing/"
+    expected_tags = {
+        "fragrance",
+        "essential_oil",
+        "drying_alcohol",
+        "exfoliating_acid",
+        "retinoid",
+        "brightening",
+        "hydrating",
+    }
+    assert set(lists.lists) == expected_tags
+    assert expected_tags <= {row["slug"] for row in catalog}
+    for tag, names in lists.lists.items():
+        assert names
+        assert len(names) == len(set(names))
+        source = lists.import_source(tag, names[0])
+        assert source["url"] == "https://ec.europa.eu/growth/tools-databases/cosing/"
+        assert source["name"] == lists.citation["name"]
+        assert names[0] in source["reference"]
+
+
+def _normalized_list_tags(inci_name: str, aliases: list[str] | None = None) -> set[str]:
+    terms = {normalize_name(inci_name), *(normalize_name(a) for a in (aliases or []))}
+    lists = name_lists()
+    matched = [name for name in lists.names if normalize_name(name) in terms]
+    row = AQUA | {"ingredient_id": "test-id", "inci_name": inci_name, "matched_names": matched}
+    return {proposal.tag for proposal in ingredient_tags.import_proposals([row])}
+
+
+@pytest.mark.parametrize(
+    "inci_name,expected_tag",
+    [
+        ("Parfum", "fragrance"),
+        ("Fragrance", "fragrance"),
+        ("Aroma", "fragrance"),
+        ("PARFUM (FRAGRANCE)", "fragrance"),
+        ("Parfum / Fragrance", "fragrance"),
+        ("Parfum/Fragrance", "fragrance"),
+        ("Lavandula Angustifolia Oil", "essential_oil"),
+        ("Melaleuca Alternifolia Leaf Oil", "essential_oil"),
+        ("Alcohol Denat.", "drying_alcohol"),
+        ("Alcohol", "drying_alcohol"),
+        ("Ethanol", "drying_alcohol"),
+        ("Isopropyl Alcohol", "drying_alcohol"),
+        ("SD Alcohol", "drying_alcohol"),
+        ("SD Alcohol 40", "drying_alcohol"),
+        ("SD Alcohol 40-B", "drying_alcohol"),
+        ("Glycolic Acid", "exfoliating_acid"),
+        ("Lactic Acid", "exfoliating_acid"),
+        ("Mandelic Acid", "exfoliating_acid"),
+        ("Salicylic Acid", "exfoliating_acid"),
+        ("Malic Acid", "exfoliating_acid"),
+        ("Tartaric Acid", "exfoliating_acid"),
+        ("Gluconolactone", "exfoliating_acid"),
+        ("Lactobionic Acid", "exfoliating_acid"),
+        ("Betaine Salicylate", "exfoliating_acid"),
+        ("Capryloyl Salicylic Acid", "exfoliating_acid"),
+        ("Retinol", "retinoid"),
+        ("Retinal", "retinoid"),
+        ("Retinyl Palmitate", "retinoid"),
+        ("Retinyl Acetate", "retinoid"),
+        ("Retinyl Propionate", "retinoid"),
+        ("Hydroxypinacolone Retinoate", "retinoid"),
+        ("Retinyl Retinoate", "retinoid"),
+        ("Ascorbic Acid", "brightening"),
+        ("Sodium Ascorbyl Phosphate", "brightening"),
+        ("Magnesium Ascorbyl Phosphate", "brightening"),
+        ("Ascorbyl Glucoside", "brightening"),
+        ("3-O-Ethyl Ascorbic Acid", "brightening"),
+        ("Ascorbyl Tetraisopalmitate", "brightening"),
+        ("Tetrahexyldecyl Ascorbate", "brightening"),
+        ("Niacinamide", "brightening"),
+        ("Azelaic Acid", "brightening"),
+        ("Tranexamic Acid", "brightening"),
+        ("Alpha-Arbutin", "brightening"),
+        ("Arbutin", "brightening"),
+        ("Kojic Acid", "brightening"),
+        ("Glycerin", "hydrating"),
+        ("Hyaluronic Acid", "hydrating"),
+        ("Sodium Hyaluronate", "hydrating"),
+        ("Hydrolyzed Hyaluronic Acid", "hydrating"),
+        ("Sodium Acetylated Hyaluronate", "hydrating"),
+        ("Ceramide NP", "hydrating"),
+        ("Ceramide AP", "hydrating"),
+        ("Ceramide EOP", "hydrating"),
+        ("Ceramide NS", "hydrating"),
+        ("Ceramide AS", "hydrating"),
+        ("Panthenol", "hydrating"),
+        ("Urea", "hydrating"),
+        ("Sodium PCA", "hydrating"),
+        ("Betaine", "hydrating"),
+        ("Propanediol", "hydrating"),
+        ("Butylene Glycol", "hydrating"),
+        ("Squalane", "hydrating"),
+    ],
+)
+def test_name_lists_match_expected_ingredients(inci_name, expected_tag):
+    assert expected_tag in _normalized_list_tags(inci_name)
+
+
+@pytest.mark.parametrize(
+    "inci_name",
+    [
+        "Cetyl Alcohol",
+        "Stearyl Alcohol",
+        "Cetearyl Alcohol",
+        "Behenyl Alcohol",
+        "Myristyl Alcohol",
+        "Lauryl Alcohol",
+        "Arachidyl Alcohol",
+        "Octyldodecanol",
+        "Benzyl Alcohol",
+        "Phenoxyethanol",
+    ],
+)
+def test_drying_alcohol_excludes_fatty_and_preservative_alcohols(inci_name):
+    assert "drying_alcohol" not in _normalized_list_tags(inci_name)
+
+
+@pytest.mark.parametrize(
+    "inci_name",
+    [
+        "Simmondsia Chinensis Seed Oil",
+        "Argania Spinosa Kernel Oil",
+        "Helianthus Annuus Seed Oil",
+        "Rosa Canina Fruit Oil",
+    ],
+)
+def test_essential_oil_excludes_carrier_oils(inci_name):
+    assert "essential_oil" not in _normalized_list_tags(inci_name)
+
+
+def test_exfoliating_acid_excludes_citric_acid():
+    assert "exfoliating_acid" not in _normalized_list_tags("Citric Acid")
+
+
+def test_import_deduplicates_and_is_idempotent(tag_db, monkeypatch):
+    existing = {
+        ("glycerin-id", "hydrating"): {
+            "origin": "curator",
+            "review_status": "published",
+            "source": {"name": "Curator note"},
+        }
+    }
+
+    def propose_idempotent(origin, rows):
+        inserted = 0
+        for row in rows:
+            key = (row["ingredient_id"], row["tag"])
+            if key not in existing:
+                existing[key] = {"origin": origin, "review_status": "draft", "source": row["source"]}
+                inserted += 1
+        return inserted
+
+    monkeypatch.setattr(db, "propose_ingredient_tags", propose_idempotent)
+    tag_db.candidates = [
+        LINALOOL | {"matched_names": ["Linalool", "Linalool"]},
+        GLYCERIN,
+        AQUA | {
+            "ingredient_id": "parfum-id",
+            "inci_name": "Parfum (Fragrance)",
+            "matched_names": ["Parfum (Fragrance)", "Aroma"],
+        },
+    ]
+    first = ingredient_tags.run_import(100, dry_run=False)
+    assert first.counters == {"candidates": 3, "proposed": 3, "written": 2}
+    second = ingredient_tags.run_import(100, dry_run=False)
+    assert second.counters == {"candidates": 3, "proposed": 3, "written": 0}
+    assert existing[("glycerin-id", "hydrating")] == {
+        "origin": "curator",
+        "review_status": "published",
+        "source": {"name": "Curator note"},
+    }
+    assert existing[("parfum-id", "fragrance")]["origin"] == "import"
+    assert existing[("parfum-id", "fragrance")]["review_status"] == "draft"
 
 
 def test_llm_context_carries_annex_entry_and_sources():
@@ -329,7 +534,8 @@ def test_cli_wiring(tag_db, fake_llm):
     result = CliRunner().invoke(cli.app, ["tags", "import", "--limit", "5", "--dry-run"])
     assert result.exit_code == 0, result.output
     assert "would draft: Linalool: fragrance_allergen (Commission Regulation (EU) 2023/1545" in result.stdout
-    assert "tags: {'candidates': 2, 'proposed': 1, 'written': 0}" in result.stdout
+    assert "would draft: Glycerin: hydrating (Glowly curated INCI list" in result.stdout
+    assert "tags: {'candidates': 2, 'proposed': 2, 'written': 0}" in result.stdout
     assert tag_db.requests[0][0] == 5
     fake_llm.sync_responses = [llm_response({"fragrance": "CosIng"}), llm_response({})]
     result = CliRunner().invoke(cli.app, ["tags", "llm"])
@@ -355,6 +561,6 @@ def test_db_calls(monkeypatch):
     assert db.fetch_tag_candidates(10, ["Linalool"]) == []
     assert db.propose_ingredient_tags("import", [{"tag": "x"}]) == 2
     assert calls == [
-        ("ingredient_tag_candidates", {"p_limit": 10, "p_allergen_names": ["Linalool"]}),
+        ("ingredient_tag_candidates", {"p_limit": 10, "p_names": ["Linalool"]}),
         ("propose_ingredient_tags", {"p_origin": "import", "p_tags": [{"tag": "x"}]}),
     ]
