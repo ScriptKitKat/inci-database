@@ -2,6 +2,7 @@ import { getMergedIngredient } from "@/lib/cleanup-data";
 import { IngredientMerge } from "@/components/IngredientMerge";
 import { getIngredientWorkspace } from "@/lib/ingredient-workspace-data";
 import { IngredientWorkspaceEditor } from "@/components/IngredientWorkspaceEditor";
+import { IngredientTags } from "@/components/IngredientTags";
 import { ProductHistory } from "@/components/ProductHistory";
 import Link from "next/link";
 import { getIngredientReviewDetail } from "@/lib/data";
@@ -57,6 +58,7 @@ export default async function IngredientPage({ params }: { params: Promise<{ id:
     {merged && <p>Merged into <Link href={`/ingredients/${merged.id}`}>{merged.inci_name}</Link></p>}
     {!workspace.ingredient.retired && <IngredientMerge source={id} />}
     {!merged && <IngredientWorkspaceEditor key={JSON.stringify(workspace) + JSON.stringify(detail)} workspace={workspace} detail={detail} />}
+    {!merged && <IngredientTags key={JSON.stringify(workspace.tags)} ingredientId={id} retired={workspace.ingredient.retired} tags={workspace.tags} catalog={workspace.tagCatalog} />}
     <ProductHistory history={workspace.history} entity="ingredient" />
   </main>;
 }

@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }
 vi.mock("@/app/ingredient-workspace-actions", () => ({ editIngredientAction: mocks.edit }));
 vi.mock("@/app/actions", () => ({ addIngredientFunctionAction: mocks.addFunction }));
 const detail: IngredientReviewDetail = { pendingReview: false, ingredient: { id: "i1", inci_name: "Wax" }, reason: null, proposal: null, information: { rating: "neutral", functions: ["humectant"] }, writeup: null, allowedFunctions: ["humectant", "emollient"] };
-const workspace: IngredientWorkspace = { ingredient: { id: "i1", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], history: [] };
+const workspace: IngredientWorkspace = { ingredient: { id: "i1", inci_name: "Wax", slug: "wax", retired: false, retired_reason: null, retired_at: null }, aliases: [], products: [], tags: [], tagCatalog: [], history: [] };
 afterEach(cleanup);
 beforeEach(() => { vi.resetAllMocks(); mocks.edit.mockResolvedValue({ ok: true }); mocks.addFunction.mockResolvedValue({ ok: true, function: "new_function" }); });
 function open(value = workspace) { render(<IngredientWorkspaceEditor detail={detail} workspace={value} />); }

@@ -140,7 +140,7 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION upsert_ingredient_tag(p_ingredient_id UUID, p_tag TEXT, p_source JSONB, p_actor TEXT DEFAULT NULL)
+CREATE OR REPLACE FUNCTION upsert_ingredient_tag(p_id UUID, p_tag TEXT, p_source JSONB, p_actor TEXT DEFAULT NULL)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_tag TEXT := btrim(coalesce(p_tag, ''));
@@ -148,17 +148,17 @@ DECLARE
   v_before JSONB;
 BEGIN
   PERFORM assert_curator_or_service();
-  PERFORM lock_taggable_ingredient(p_ingredient_id);
+  PERFORM lock_taggable_ingredient(p_id);
   IF NOT EXISTS (SELECT 1 FROM ingredient_tag_catalog WHERE slug = v_tag AND active) THEN RAISE EXCEPTION 'unknown or inactive tag %', v_tag; END IF;
-  v_before := ingredient_tag_snapshot(p_ingredient_id, v_tag);
+  v_before := ingredient_tag_snapshot(p_id, v_tag);
   IF v_before->>'origin' = 'curator' AND v_before->>'review_status' = 'draft' AND v_before->'source' IS NOT DISTINCT FROM coalesce(v_source, 'null'::JSONB) THEN RETURN; END IF;
-  INSERT INTO ingredient_tags(ingredient_id, tag, source, origin) VALUES (p_ingredient_id, v_tag, v_source, 'curator')
+  INSERT INTO ingredient_tags(ingredient_id, tag, source, origin) VALUES (p_id, v_tag, v_source, 'curator')
     ON CONFLICT (ingredient_id, tag) DO UPDATE SET source = excluded.source, origin = 'curator', review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL;
-  PERFORM audit_ingredient_tag(p_ingredient_id, v_tag, 'upsert_tag', p_actor, v_before);
+  PERFORM audit_ingredient_tag(p_id, v_tag, 'upsert_tag', p_actor, v_before);
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION publish_ingredient_tag(p_ingredient_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
+CREATE OR REPLACE FUNCTION publish_ingredient_tag(p_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_row ingredient_tags%ROWTYPE;
@@ -166,8 +166,8 @@ DECLARE
   v_before JSONB;
 BEGIN
   PERFORM assert_curator_or_service();
-  PERFORM lock_taggable_ingredient(p_ingredient_id);
-  SELECT * INTO v_row FROM ingredient_tags WHERE ingredient_id = p_ingredient_id AND tag = p_tag FOR UPDATE;
+  PERFORM lock_taggable_ingredient(p_id);
+  SELECT * INTO v_row FROM ingredient_tags WHERE ingredient_id = p_id AND tag = p_tag FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'tag % is not on this ingredient', p_tag; END IF;
   IF v_row.review_status = 'published' THEN RETURN; END IF;
   SELECT * INTO v_catalog FROM ingredient_tag_catalog WHERE slug = p_tag;
@@ -176,40 +176,40 @@ BEGIN
   IF v_catalog.requires_citation AND NOT v_row.source ?| ARRAY['url', 'reference'] THEN
     RAISE EXCEPTION 'the % tag needs a cited source with a url or reference before publishing', p_tag;
   END IF;
-  v_before := ingredient_tag_snapshot(p_ingredient_id, p_tag);
+  v_before := ingredient_tag_snapshot(p_id, p_tag);
   UPDATE ingredient_tags SET review_status = 'published', reviewed_by = coalesce(nullif(btrim(p_actor), ''), auth.uid()::TEXT, 'service'), reviewed_at = now()
     WHERE id = v_row.id;
-  PERFORM audit_ingredient_tag(p_ingredient_id, p_tag, 'publish_tag', p_actor, v_before);
+  PERFORM audit_ingredient_tag(p_id, p_tag, 'publish_tag', p_actor, v_before);
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION unpublish_ingredient_tag(p_ingredient_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
+CREATE OR REPLACE FUNCTION unpublish_ingredient_tag(p_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_before JSONB;
 BEGIN
   PERFORM assert_curator_or_service();
-  PERFORM 1 FROM ingredients WHERE id = p_ingredient_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient % not found', p_ingredient_id; END IF;
-  v_before := ingredient_tag_snapshot(p_ingredient_id, p_tag);
+  PERFORM 1 FROM ingredients WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient % not found', p_id; END IF;
+  v_before := ingredient_tag_snapshot(p_id, p_tag);
   IF v_before IS NULL THEN RAISE EXCEPTION 'tag % is not on this ingredient', p_tag; END IF;
   IF v_before->>'review_status' = 'draft' THEN RETURN; END IF;
-  UPDATE ingredient_tags SET review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL WHERE ingredient_id = p_ingredient_id AND tag = p_tag;
-  PERFORM audit_ingredient_tag(p_ingredient_id, p_tag, 'unpublish_tag', p_actor, v_before);
+  UPDATE ingredient_tags SET review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL WHERE ingredient_id = p_id AND tag = p_tag;
+  PERFORM audit_ingredient_tag(p_id, p_tag, 'unpublish_tag', p_actor, v_before);
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION remove_ingredient_tag(p_ingredient_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
+CREATE OR REPLACE FUNCTION remove_ingredient_tag(p_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_before JSONB;
 BEGIN
   PERFORM assert_curator_or_service();
-  PERFORM 1 FROM ingredients WHERE id = p_ingredient_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient % not found', p_ingredient_id; END IF;
-  v_before := ingredient_tag_snapshot(p_ingredient_id, p_tag);
+  PERFORM 1 FROM ingredients WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient % not found', p_id; END IF;
+  v_before := ingredient_tag_snapshot(p_id, p_tag);
   IF v_before IS NULL THEN RETURN; END IF;
   IF v_before->>'review_status' = 'published' THEN RAISE EXCEPTION 'unpublish the % tag before removing it', p_tag; END IF;
-  DELETE FROM ingredient_tags WHERE ingredient_id = p_ingredient_id AND tag = p_tag;
-  PERFORM audit_ingredient_tag(p_ingredient_id, p_tag, 'remove_tag', p_actor, v_before);
+  DELETE FROM ingredient_tags WHERE ingredient_id = p_id AND tag = p_tag;
+  PERFORM audit_ingredient_tag(p_id, p_tag, 'remove_tag', p_actor, v_before);
 END;
 $$;
 
