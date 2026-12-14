@@ -545,7 +545,10 @@ def test_cli_wiring(tag_db, fake_llm):
     assert result.exit_code == 0, result.output
     assert "draft: Linalool: fragrance (CosIng)" in result.stdout
     assert tag_db.writes[-1][0] == "llm"
-    assert "--dry-run" in CliRunner().invoke(cli.app, ["tags", "llm", "--help"]).stdout
+    help_out = CliRunner().invoke(
+        cli.app, ["tags", "llm", "--help"], env={"NO_COLOR": "1", "TERM": "dumb"}
+    ).stdout
+    assert "--dry-run" in re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", help_out)
 
 
 def test_cli_rejects_negative_limit(tag_db):
