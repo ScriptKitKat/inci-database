@@ -51,17 +51,17 @@ SELECT throws_ok($$INSERT INTO ingredient_tag_catalog(slug, label, kind, descrip
 SELECT ok(NOT has_function_privilege('anon', f, 'EXECUTE'), 'anon cannot execute ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
   'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(NOT has_function_privilege('authenticated', f, 'EXECUTE'), 'authenticated cannot execute ' || f) FROM unnest(ARRAY[
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
   'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)',
   'lock_ai_reviewable_tag(UUID,TEXT)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(has_function_privilege('service_role', f, 'EXECUTE') AND (SELECT prosecdef AND proconfig = ARRAY['search_path=public'] FROM pg_proc WHERE oid = f::regprocedure),
   'service can execute definer-bounded ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);
@@ -221,6 +221,9 @@ SELECT is(propose_ingredient_tags('import', '[
     {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"pore_clogging","source":{"name":"CosIng","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}}]'),
   3, 'machine drafts for AI review');
 SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'brightening', '{"name":"Curator note","reference":"p. 3"}', 'Reviewer');
+SELECT results_eq($$SELECT r->>'tag', r->>'origin' FROM jsonb_array_elements(ingredient_tag_review_candidates()) r WHERE r->>'ingredient_id' = '65000000-0000-0000-0000-000000000104'$$,
+  $$VALUES ('hydrating', 'import'), ('pore_clogging', 'import'), ('retinoid', 'import')$$,
+  'review candidates include only draft import/llm tags and skip curator drafts');
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);

@@ -348,6 +348,31 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION ingredient_tag_review_candidates()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM assert_curator_or_service();
+  RETURN (
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+        'tag_id', t.id,
+        'ingredient_id', i.id,
+        'inci_name', i.inci_name,
+        'aliases', to_jsonb(ARRAY(SELECT a.alias FROM ingredient_aliases a WHERE a.ingredient_id = i.id ORDER BY a.alias, a.language)),
+        'functions', to_jsonb(coalesce(info.functions, '{}')),
+        'cosing_information', coalesce(info.cosing_information, '{}'::JSONB),
+        'tag', t.tag,
+        'tag_description', c.description,
+        'origin', t.origin,
+        'source', t.source)
+      ORDER BY i.inci_name, t.tag, t.id), '[]'::JSONB)
+    FROM ingredient_tags t
+    JOIN ingredients i ON i.id = t.ingredient_id AND NOT i.retired
+    JOIN ingredient_tag_catalog c ON c.slug = t.tag AND c.active
+    LEFT JOIN ingredient_information info ON info.ingredient_id = i.id
+    WHERE t.review_status = 'draft' AND t.origin IN ('import', 'llm'));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION propose_ingredient_tags(p_origin TEXT, p_tags JSONB)
 RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_inserted INTEGER;
@@ -584,7 +609,7 @@ BEGIN
   FOREACH f IN ARRAY ARRAY[
     'ingredient_tag_snapshot(UUID,TEXT)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
     'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'lock_taggable_ingredient(UUID)', 'ingredient_tag_catalog_snapshot(TEXT)',
-    'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)',
+    'ingredient_tag_candidates(INTEGER,TEXT[])', 'ingredient_tag_review_candidates()', 'propose_ingredient_tags(TEXT,JSONB)',
     'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)', 'lock_ai_reviewable_tag(UUID,TEXT)',
     'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)',
     'curator_undo_plan(UUID)', 'undo_curator_change(UUID,TEXT,TEXT)'] LOOP

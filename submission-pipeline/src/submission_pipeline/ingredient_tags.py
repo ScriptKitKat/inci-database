@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import csv
 import json
 import logging
 from dataclasses import dataclass, field
 from functools import cache
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 from anthropic import APIError as AnthropicError
@@ -22,6 +24,9 @@ log = logging.getLogger(__name__)
 FRAGRANCE_ALLERGEN = "fragrance_allergen"
 PORE_CLOGGING = "pore_clogging"
 COMEDOGENICITY_STUDY_MARKER = "comedogen"
+REVIEW_ORIGINS = ("import", "llm")
+REVIEW_RATIONALE_MAX_LEN = 200
+PORE_CLOGGING_RATIONALE = "pore_clogging requires a cited comedogenicity study"
 COSING_SOURCE = {"name": "CosIng", "url": "https://ec.europa.eu/growth/tools-databases/cosing/"}
 
 
@@ -113,6 +118,40 @@ class TagResult(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
+class ReviewResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    approve: bool
+    rationale: str = Field(min_length=1, max_length=REVIEW_RATIONALE_MAX_LEN)
+
+
+@dataclass(frozen=True)
+class ReviewEntry:
+    tag_id: str
+    ingredient: str
+    tag: str
+    origin: str
+    source: dict[str, Any] | None
+    decision: str
+    rationale: str
+
+    def report_row(self) -> dict[str, Any]:
+        return {
+            "ingredient": self.ingredient,
+            "tag": self.tag,
+            "origin": self.origin,
+            "source": self.source,
+            "decision": self.decision,
+            "rationale": self.rationale,
+        }
+
+
+@dataclass
+class ReviewRun:
+    entries: list[ReviewEntry] = field(default_factory=list)
+    counters: dict[str, int] = field(default_factory=dict)
+
+
 class TagValidationError(ValueError):
     def __init__(self, detail: str) -> None:
         super().__init__(f"invalid_tag_result: {detail}")
@@ -130,17 +169,60 @@ def render_tag_prompt(catalog: list[dict[str, Any]], context: dict[str, Any]) ->
     )
 
 
+def render_review_prompt(context: dict[str, Any]) -> str:
+    return render("review_tag", context=json.dumps(context, ensure_ascii=False))
+
+
+def _format_validation_error(error: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(map(str, item['loc']))}: {item['msg']} ({item['type']})"
+        for item in error.errors(include_url=False, include_input=False)
+    )
+
+
+def parse_review_result(text: str | None) -> ReviewResult:
+    try:
+        result = ReviewResult.model_validate(extract_json(text))
+    except json.JSONDecodeError as error:
+        raise TagValidationError(str(error)) from error
+    except ValidationError as error:
+        raise TagValidationError(_format_validation_error(error)) from error
+    rationale = result.rationale.strip()
+    if not rationale:
+        raise TagValidationError("rationale: must not be blank")
+    return ReviewResult(approve=result.approve, rationale=rationale)
+
+
+def has_comedogenicity_study(source: dict[str, Any] | None) -> bool:
+    if not isinstance(source, dict):
+        return False
+    text = " ".join(str(source.get(key) or "") for key in ("name", "reference"))
+    return COMEDOGENICITY_STUDY_MARKER in text.lower()
+
+
+def review_context(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "ingredient": {
+            "inci_name": row["inci_name"],
+            "aliases": row["aliases"],
+            "functions": row["functions"],
+            "cosing_information": row["cosing_information"],
+        },
+        "tag": {
+            "slug": row["tag"],
+            "description": row["tag_description"],
+        },
+        "source": row["source"],
+    }
+
+
 def parse_tag_result(text: str | None, allowed_tags: list[str]) -> dict[str, str]:
     try:
         result = TagResult.model_validate(extract_json(text))
     except json.JSONDecodeError as error:
         raise TagValidationError(str(error)) from error
     except ValidationError as error:
-        detail = "; ".join(
-            f"{'.'.join(map(str, item['loc']))}: {item['msg']} ({item['type']})"
-            for item in error.errors(include_url=False, include_input=False)
-        )
-        raise TagValidationError(detail) from error
+        raise TagValidationError(_format_validation_error(error)) from error
     if len(result.tags) != len(set(result.tags)):
         raise TagValidationError("duplicate tags")
     unknown = sorted(set(result.tags) - set(allowed_tags))
@@ -266,3 +348,107 @@ def run_llm(limit: int, *, dry_run: bool) -> TagRun:
             for tag, source in tags.items()
         )
     return write("llm", run, dry_run=dry_run)
+
+
+def write_review_report(path: Path, entries: list[ReviewEntry]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [entry.report_row() for entry in entries]
+    if path.suffix.lower() == ".csv":
+        fieldnames = ["ingredient", "tag", "origin", "source", "decision", "rationale"]
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fieldnames)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(
+                    row | {"source": json.dumps(row["source"], ensure_ascii=False)}
+                )
+        return
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def run_review(*, publish: bool, report_path: Path | None = None) -> ReviewRun:
+    rows = db.fetch_draft_tags_for_review()
+    run = ReviewRun(
+        counters={
+            "drafts": 0,
+            "skipped": 0,
+            "approved": 0,
+            "rejected": 0,
+            "published": 0,
+            "recorded_rejections": 0,
+            "invalid": 0,
+            "failed": 0,
+        }
+    )
+    for row in rows:
+        if row.get("origin") not in REVIEW_ORIGINS or row.get("review_status", "draft") != "draft":
+            run.counters["skipped"] += 1
+            continue
+        run.counters["drafts"] += 1
+        context = review_context(row)
+        try:
+            text = llm_batch.sync_message(build_params(render_review_prompt(context)))
+        except (AnthropicError, HTTPError) as error:
+            log.warning("reviewing %s/%s failed: %s", row["inci_name"], row["tag"], error)
+            run.counters["failed"] += 1
+            run.entries.append(
+                ReviewEntry(
+                    row["tag_id"],
+                    row["inci_name"],
+                    row["tag"],
+                    row["origin"],
+                    row["source"],
+                    "failed",
+                    str(error)[:REVIEW_RATIONALE_MAX_LEN],
+                )
+            )
+            continue
+        try:
+            verdict = parse_review_result(text)
+        except TagValidationError as error:
+            log.warning("reviewing %s/%s invalid: %s", row["inci_name"], row["tag"], error)
+            run.counters["invalid"] += 1
+            run.entries.append(
+                ReviewEntry(
+                    row["tag_id"],
+                    row["inci_name"],
+                    row["tag"],
+                    row["origin"],
+                    row["source"],
+                    "invalid",
+                    str(error)[:REVIEW_RATIONALE_MAX_LEN],
+                )
+            )
+            continue
+        if (
+            row["tag"] == PORE_CLOGGING
+            and verdict.approve
+            and not has_comedogenicity_study(row.get("source"))
+        ):
+            verdict = ReviewResult(approve=False, rationale=PORE_CLOGGING_RATIONALE)
+        if verdict.approve:
+            run.counters["approved"] += 1
+            if publish:
+                db.ai_publish_ingredient_tag(row["tag_id"], verdict.rationale)
+                run.counters["published"] += 1
+            decision = "approved"
+        else:
+            run.counters["rejected"] += 1
+            if publish:
+                db.ai_reject_ingredient_tag(row["tag_id"], verdict.rationale)
+                run.counters["recorded_rejections"] += 1
+            decision = "rejected"
+        run.entries.append(
+            ReviewEntry(
+                row["tag_id"],
+                row["inci_name"],
+                row["tag"],
+                row["origin"],
+                row["source"],
+                decision,
+                verdict.rationale,
+            )
+        )
+    if report_path is not None:
+        write_review_report(report_path, run.entries)
+    return run

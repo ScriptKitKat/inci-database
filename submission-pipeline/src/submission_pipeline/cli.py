@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
@@ -15,7 +16,7 @@ import typer
 from .config import settings
 
 if TYPE_CHECKING:
-    from .ingredient_tags import TagRun
+    from .ingredient_tags import ReviewRun, TagRun
 
 app = typer.Typer(help="User-submission product verification pipeline.")
 tags_app = typer.Typer(help="Draft ingredient tags for curator review.")
@@ -89,8 +90,23 @@ def _echo_tag_run(run: TagRun, dry_run: bool) -> None:
     typer.echo(f"tags: {run.counters}")
 
 
+def _echo_review_run(run: ReviewRun, report: Path) -> None:
+    for entry in run.entries:
+        typer.echo(f"{entry.decision}: {entry.ingredient}: {entry.tag} ({entry.rationale})")
+    typer.echo(f"review: {run.counters}")
+    typer.echo(f"report: {report}")
+
+
 LIMIT_OPTION = typer.Option(100, "--limit", min=0, help="Top N ingredients by published use.")
 DRY_RUN_OPTION = typer.Option(False, "--dry-run", help="Print the drafts and write nothing.")
+PUBLISH_OPTION = typer.Option(
+    False, "--publish", help="Publish approved drafts and record rejections."
+)
+REPORT_OPTION = typer.Option(
+    Path("tag_review_report.json"),
+    "--report",
+    help="Path to write the JSON or CSV review report.",
+)
 
 
 @tags_app.command("import")
@@ -109,6 +125,21 @@ def llm_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
 
     _configure_logging()
     _echo_tag_run(ingredient_tags.run_llm(limit, dry_run=dry_run), dry_run)
+
+
+@tags_app.command("review")
+def review_tags(
+    dry_run: bool = DRY_RUN_OPTION,
+    publish: bool = PUBLISH_OPTION,
+    report: Path = REPORT_OPTION,
+) -> None:
+    """Review draft import and LLM tags with the LLM and optionally publish them."""
+    from . import ingredient_tags
+
+    if dry_run == publish:
+        raise typer.BadParameter("specify exactly one of --dry-run or --publish")
+    _configure_logging()
+    _echo_review_run(ingredient_tags.run_review(publish=publish, report_path=report), report)
 
 
 if __name__ == "__main__":

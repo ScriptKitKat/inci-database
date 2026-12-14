@@ -1,3 +1,4 @@
+import csv
 import json
 import re
 from pathlib import Path
@@ -9,11 +10,13 @@ from typer.testing import CliRunner
 from submission_pipeline import cli, db, ingredient_tags
 from submission_pipeline.config import settings
 from submission_pipeline.ingredient_tags import (
+    ReviewResult,
     TagValidationError,
     annex_iii,
     catalog_lines,
     match_names,
     name_lists,
+    parse_review_result,
     parse_tag_result,
     render_tag_prompt,
 )
@@ -560,7 +563,257 @@ def test_db_calls(monkeypatch):
     monkeypatch.setattr(db, "client", lambda: SimpleNamespace(rpc=rpc))
     assert db.fetch_tag_candidates(10, ["Linalool"]) == []
     assert db.propose_ingredient_tags("import", [{"tag": "x"}]) == 2
+    assert db.fetch_draft_tags_for_review() == []
+    db.ai_publish_ingredient_tag("tag-1", "Supported by Annex III")
+    db.ai_reject_ingredient_tag("tag-2", "Not supported")
     assert calls == [
         ("ingredient_tag_candidates", {"p_limit": 10, "p_names": ["Linalool"]}),
         ("propose_ingredient_tags", {"p_origin": "import", "p_tags": [{"tag": "x"}]}),
+        ("ingredient_tag_review_candidates", {}),
+        ("ai_publish_ingredient_tag", {"p_tag_id": "tag-1", "p_rationale": "Supported by Annex III"}),
+        ("ai_reject_ingredient_tag", {"p_tag_id": "tag-2", "p_rationale": "Not supported"}),
     ]
+
+
+REVIEW_DRAFT_IMPORT = {
+    "tag_id": "tag-linalool",
+    "ingredient_id": "linalool-id",
+    "inci_name": "Linalool",
+    "aliases": ["Linalol"],
+    "functions": ["fragrance_perfuming"],
+    "cosing_information": {"cas_number": "78-70-6"},
+    "tag": "fragrance_allergen",
+    "tag_description": "on the EU fragrance allergen list (Annex III) in the context",
+    "origin": "import",
+    "source": {
+        "name": "EU 2023/1545 Annex III",
+        "url": "https://eur-lex.europa.eu/eli/reg/2023/1545/oj",
+        "reference": "Annex III: Linalool",
+    },
+}
+
+REVIEW_DRAFT_LLM = {
+    "tag_id": "tag-glycerin",
+    "ingredient_id": "glycerin-id",
+    "inci_name": "Glycerin",
+    "aliases": [],
+    "functions": ["humectant"],
+    "cosing_information": {},
+    "tag": "drying_alcohol",
+    "tag_description": "a simple volatile alcohol such as alcohol denat., ethanol, or isopropyl alcohol",
+    "origin": "llm",
+    "source": {"name": "CosIng", "url": "https://ec.europa.eu/growth/tools-databases/cosing/"},
+}
+
+
+@pytest.fixture
+def review_db(monkeypatch):
+    state = SimpleNamespace(
+        drafts=[REVIEW_DRAFT_IMPORT, REVIEW_DRAFT_LLM],
+        published=[],
+        rejected=[],
+    )
+    monkeypatch.setattr(db, "fetch_draft_tags_for_review", lambda: [dict(row) for row in state.drafts])
+    monkeypatch.setattr(
+        db, "ai_publish_ingredient_tag", lambda tag_id, rationale: state.published.append((tag_id, rationale))
+    )
+    monkeypatch.setattr(
+        db, "ai_reject_ingredient_tag", lambda tag_id, rationale: state.rejected.append((tag_id, rationale))
+    )
+    return state
+
+
+def review_response(approve: bool, rationale: str) -> str:
+    return json.dumps({"approve": approve, "rationale": rationale})
+
+
+def test_parse_review_result_valid():
+    parsed = parse_review_result('```json\n{"approve": true, "rationale": " Cited in Annex III "}\n```')
+    assert parsed == ReviewResult(approve=True, rationale="Cited in Annex III")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"approve": "true", "rationale": "ok"},
+        {"approve": 1, "rationale": "ok"},
+        {"approve": True, "rationale": 123},
+        {"approve": True, "rationale": ""},
+        {"approve": True, "rationale": "   "},
+        {"approve": True, "rationale": "x" * 201},
+        {"approve": True, "rationale": "ok", "extra": 1},
+        {"approve": True},
+        {"rationale": "ok"},
+    ],
+)
+def test_parse_review_result_rejects_invalid(payload):
+    with pytest.raises(TagValidationError):
+        parse_review_result(json.dumps(payload))
+
+
+@pytest.mark.parametrize("text", [None, "", "not json"])
+def test_parse_review_result_rejects_unparseable(text):
+    with pytest.raises(TagValidationError):
+        parse_review_result(text)
+
+
+def test_review_dry_run_calls_model_writes_nothing_and_writes_json_report(
+    review_db, fake_llm, tmp_path, monkeypatch
+):
+    sent = []
+
+    def capture(params):
+        sent.append(params)
+        return fake_llm.sync_message(params)
+
+    monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", capture)
+    fake_llm.sync_responses = [
+        review_response(True, "Listed in EU Annex III"),
+        review_response(False, "Glycerin is a humectant, not a drying alcohol"),
+    ]
+    report = tmp_path / "review.json"
+    run = ingredient_tags.run_review(publish=False, report_path=report)
+    assert review_db.published == []
+    assert review_db.rejected == []
+    assert run.counters == {
+        "drafts": 2,
+        "skipped": 0,
+        "approved": 1,
+        "rejected": 1,
+        "published": 0,
+        "recorded_rejections": 0,
+        "invalid": 0,
+        "failed": 0,
+    }
+    assert len(sent) == 2
+    assert sent[0]["model"] == settings().tag_model
+    assert sent[0]["temperature"] == 0.0
+    assert "Linalool" in sent[0]["messages"][0]["content"]
+    assert "fragrance_allergen" in sent[0]["messages"][0]["content"]
+    rows = json.loads(report.read_text(encoding="utf-8"))
+    assert rows == [
+        {
+            "ingredient": "Linalool",
+            "tag": "fragrance_allergen",
+            "origin": "import",
+            "source": REVIEW_DRAFT_IMPORT["source"],
+            "decision": "approved",
+            "rationale": "Listed in EU Annex III",
+        },
+        {
+            "ingredient": "Glycerin",
+            "tag": "drying_alcohol",
+            "origin": "llm",
+            "source": REVIEW_DRAFT_LLM["source"],
+            "decision": "rejected",
+            "rationale": "Glycerin is a humectant, not a drying alcohol",
+        },
+    ]
+
+
+def test_review_publish_writes_decisions_skips_curator_and_published_and_writes_csv(
+    review_db, fake_llm, tmp_path
+):
+    review_db.drafts = [
+        REVIEW_DRAFT_IMPORT,
+        REVIEW_DRAFT_LLM,
+        REVIEW_DRAFT_IMPORT | {"tag_id": "tag-curator", "origin": "curator"},
+        REVIEW_DRAFT_IMPORT | {"tag_id": "tag-published", "review_status": "published"},
+    ]
+    fake_llm.sync_responses = [
+        review_response(True, "Listed in EU Annex III"),
+        review_response(False, "Glycerin is not a drying alcohol"),
+    ]
+    report = tmp_path / "review.csv"
+    run = ingredient_tags.run_review(publish=True, report_path=report)
+    assert run.counters == {
+        "drafts": 2,
+        "skipped": 2,
+        "approved": 1,
+        "rejected": 1,
+        "published": 1,
+        "recorded_rejections": 1,
+        "invalid": 0,
+        "failed": 0,
+    }
+    assert review_db.published == [("tag-linalool", "Listed in EU Annex III")]
+    assert review_db.rejected == [("tag-glycerin", "Glycerin is not a drying alcohol")]
+    with report.open(encoding="utf-8", newline="") as handle:
+        csv_rows = list(csv.DictReader(handle))
+    assert [(r["ingredient"], r["tag"], r["origin"], r["decision"]) for r in csv_rows] == [
+        ("Linalool", "fragrance_allergen", "import", "approved"),
+        ("Glycerin", "drying_alcohol", "llm", "rejected"),
+    ]
+
+
+def test_review_never_approves_pore_clogging_without_comedogenicity_study(review_db, fake_llm):
+    unstudied = REVIEW_DRAFT_LLM | {
+        "tag_id": "tag-pore-bad",
+        "tag": "pore_clogging",
+        "tag_description": "only when a cited comedogenicity study in the context lists this ingredient",
+        "source": {"name": "CosIng", "url": "https://ec.europa.eu/growth/tools-databases/cosing/"},
+    }
+    studied = REVIEW_DRAFT_LLM | {
+        "tag_id": "tag-pore-ok",
+        "tag": "pore_clogging",
+        "tag_description": "only when a cited comedogenicity study in the context lists this ingredient",
+        "source": {
+            "name": "Fulton 1984 comedogenicity study",
+            "reference": "J Soc Cosmet Chem 35:1",
+        },
+    }
+    review_db.drafts = [unstudied, studied]
+    fake_llm.sync_responses = [
+        review_response(True, "Model mistakenly approved"),
+        review_response(True, "Supported by Fulton 1984 comedogenicity study"),
+    ]
+    run = ingredient_tags.run_review(publish=True)
+    assert review_db.published == [("tag-pore-ok", "Supported by Fulton 1984 comedogenicity study")]
+    assert review_db.rejected == [("tag-pore-bad", ingredient_tags.PORE_CLOGGING_RATIONALE)]
+    assert [entry.decision for entry in run.entries] == ["rejected", "approved"]
+
+
+def test_review_counts_invalid_and_failed_responses(review_db, fake_llm, monkeypatch):
+    def responder(params):
+        reply = fake_llm.sync_message(params)
+        if reply == "RAISE":
+            raise ingredient_tags.HTTPError("timeout")
+        return reply
+
+    monkeypatch.setattr(ingredient_tags.llm_batch, "sync_message", responder)
+    fake_llm.sync_responses = ['{"approve": "yes", "rationale": "bad type"}', "RAISE"]
+    run = ingredient_tags.run_review(publish=True)
+    assert run.counters["invalid"] == 1
+    assert run.counters["failed"] == 1
+    assert review_db.published == []
+    assert review_db.rejected == []
+
+
+def test_cli_review_requires_exactly_one_mode(review_db, fake_llm, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert CliRunner().invoke(cli.app, ["tags", "review"]).exit_code != 0
+    assert CliRunner().invoke(cli.app, ["tags", "review", "--dry-run", "--publish"]).exit_code != 0
+    fake_llm.sync_responses = [
+        review_response(True, "Annex III match"),
+        review_response(False, "Not a drying alcohol"),
+    ]
+    dry = CliRunner().invoke(cli.app, ["tags", "review", "--dry-run"])
+    assert dry.exit_code == 0, dry.output
+    assert "approved: Linalool: fragrance_allergen" in dry.stdout
+    assert "review: " in dry.stdout
+    assert (tmp_path / "tag_review_report.json").exists()
+    assert review_db.published == []
+    assert review_db.rejected == []
+
+    fake_llm.sync_responses = [
+        review_response(True, "Annex III match"),
+        review_response(False, "Not a drying alcohol"),
+    ]
+    custom_report = tmp_path / "out.csv"
+    pub = CliRunner().invoke(
+        cli.app, ["tags", "review", "--publish", "--report", str(custom_report)]
+    )
+    assert pub.exit_code == 0, pub.output
+    assert custom_report.exists()
+    assert review_db.published == [("tag-linalool", "Annex III match")]
+    assert review_db.rejected == [("tag-glycerin", "Not a drying alcohol")]
