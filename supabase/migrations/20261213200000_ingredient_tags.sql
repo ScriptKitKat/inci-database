@@ -58,6 +58,7 @@ CREATE TABLE ingredient_tags (
   review_status TEXT NOT NULL DEFAULT 'draft' CHECK (review_status IN ('draft', 'published')),
   reviewed_by TEXT,
   reviewed_at TIMESTAMPTZ,
+  review_note TEXT CHECK (review_note IS NULL OR (btrim(review_note) <> '' AND length(review_note) <= 200)),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (ingredient_id, tag),
@@ -96,8 +97,8 @@ BEGIN
   IF p_snapshot = '{}'::JSONB THEN
     RETURN NOT EXISTS (SELECT 1 FROM ingredient_tags WHERE ingredient_id = p_ingredient_id AND tag = p_tag);
   END IF;
-  RETURN coalesce((SELECT ROW(t.id, t.source, t.origin, t.review_status, t.reviewed_by, t.reviewed_at, t.created_at)
-      IS NOT DISTINCT FROM ROW(r.id, r.source, r.origin, r.review_status, r.reviewed_by, r.reviewed_at, r.created_at)
+  RETURN coalesce((SELECT ROW(t.id, t.source, t.origin, t.review_status, t.reviewed_by, t.reviewed_at, t.review_note, t.created_at)
+      IS NOT DISTINCT FROM ROW(r.id, r.source, r.origin, r.review_status, r.reviewed_by, r.reviewed_at, r.review_note, r.created_at)
     FROM ingredient_tags t, jsonb_populate_record(NULL::ingredient_tags, p_snapshot) r
     WHERE t.ingredient_id = p_ingredient_id AND t.tag = p_tag), false);
 END;
@@ -111,11 +112,11 @@ BEGIN
     DELETE FROM ingredient_tags WHERE ingredient_id = p_ingredient_id AND tag = p_tag;
     RETURN;
   END IF;
-  INSERT INTO ingredient_tags(id, ingredient_id, tag, source, origin, review_status, reviewed_by, reviewed_at, created_at)
-    SELECT r.id, p_ingredient_id, p_tag, r.source, r.origin, r.review_status, r.reviewed_by, r.reviewed_at, r.created_at
+  INSERT INTO ingredient_tags(id, ingredient_id, tag, source, origin, review_status, reviewed_by, reviewed_at, review_note, created_at)
+    SELECT r.id, p_ingredient_id, p_tag, r.source, r.origin, r.review_status, r.reviewed_by, r.reviewed_at, r.review_note, r.created_at
     FROM jsonb_populate_record(NULL::ingredient_tags, p_snapshot) r
     ON CONFLICT (ingredient_id, tag) DO UPDATE SET source = excluded.source, origin = excluded.origin,
-      review_status = excluded.review_status, reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at;
+      review_status = excluded.review_status, reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at, review_note = excluded.review_note;
 END;
 $$;
 
@@ -153,12 +154,12 @@ BEGIN
   v_before := ingredient_tag_snapshot(p_id, v_tag);
   IF v_before->>'origin' = 'curator' AND v_before->>'review_status' = 'draft' AND v_before->'source' IS NOT DISTINCT FROM coalesce(v_source, 'null'::JSONB) THEN RETURN; END IF;
   INSERT INTO ingredient_tags(ingredient_id, tag, source, origin) VALUES (p_id, v_tag, v_source, 'curator')
-    ON CONFLICT (ingredient_id, tag) DO UPDATE SET source = excluded.source, origin = 'curator', review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL;
+    ON CONFLICT (ingredient_id, tag) DO UPDATE SET source = excluded.source, origin = 'curator', review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL;
   PERFORM audit_ingredient_tag(p_id, v_tag, 'upsert_tag', p_actor, v_before);
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION publish_ingredient_tag(p_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
+CREATE OR REPLACE FUNCTION mark_ingredient_tag_published(p_id UUID, p_tag TEXT, p_reviewer TEXT, p_note TEXT)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_row ingredient_tags%ROWTYPE;
@@ -176,10 +177,59 @@ BEGIN
   IF v_catalog.requires_citation AND NOT v_row.source ?| ARRAY['url', 'reference'] THEN
     RAISE EXCEPTION 'the % tag needs a cited source with a url or reference before publishing', p_tag;
   END IF;
+  IF p_tag = 'pore_clogging' AND concat_ws(' ', v_row.source->>'name', v_row.source->>'reference') NOT ILIKE '%comedogen%' THEN
+    RAISE EXCEPTION 'the pore_clogging tag needs a cited comedogenicity study before publishing';
+  END IF;
   v_before := ingredient_tag_snapshot(p_id, p_tag);
-  UPDATE ingredient_tags SET review_status = 'published', reviewed_by = coalesce(nullif(btrim(p_actor), ''), auth.uid()::TEXT, 'service'), reviewed_at = now()
-    WHERE id = v_row.id;
-  PERFORM audit_ingredient_tag(p_id, p_tag, 'publish_tag', p_actor, v_before);
+  UPDATE ingredient_tags SET review_status = 'published', reviewed_by = p_reviewer, reviewed_at = now(), review_note = p_note WHERE id = v_row.id;
+  PERFORM audit_ingredient_tag(p_id, p_tag, 'publish_tag', p_reviewer, v_before);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION publish_ingredient_tag(p_id UUID, p_tag TEXT, p_actor TEXT DEFAULT NULL)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM assert_curator_or_service();
+  PERFORM mark_ingredient_tag_published(p_id, p_tag, coalesce(nullif(btrim(p_actor), ''), auth.uid()::TEXT, 'service'), NULL);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION lock_ai_reviewable_tag(p_tag_id UUID, p_rationale TEXT)
+RETURNS ingredient_tags LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_ingredient_id UUID;
+  v_row ingredient_tags%ROWTYPE;
+BEGIN
+  IF nullif(btrim(p_rationale), '') IS NULL THEN RAISE EXCEPTION 'an AI review needs a rationale'; END IF;
+  SELECT ingredient_id INTO v_ingredient_id FROM ingredient_tags WHERE id = p_tag_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient tag % not found', p_tag_id; END IF;
+  PERFORM lock_taggable_ingredient(v_ingredient_id);
+  SELECT * INTO v_row FROM ingredient_tags WHERE id = p_tag_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'ingredient tag % not found', p_tag_id; END IF;
+  IF v_row.origin = 'curator' THEN RAISE EXCEPTION 'AI review only applies to import or llm drafts'; END IF;
+  RETURN v_row;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ai_publish_ingredient_tag(p_tag_id UUID, p_rationale TEXT)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_row ingredient_tags%ROWTYPE := lock_ai_reviewable_tag(p_tag_id, p_rationale);
+BEGIN
+  PERFORM mark_ingredient_tag_published(v_row.ingredient_id, v_row.tag, 'ai-review', btrim(p_rationale));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ai_reject_ingredient_tag(p_tag_id UUID, p_rationale TEXT)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_row ingredient_tags%ROWTYPE := lock_ai_reviewable_tag(p_tag_id, p_rationale);
+  v_before JSONB;
+BEGIN
+  IF v_row.review_status = 'published' THEN RAISE EXCEPTION 'AI review cannot reject a published tag'; END IF;
+  IF v_row.review_note IS NOT DISTINCT FROM btrim(p_rationale) THEN RETURN; END IF;
+  v_before := ingredient_tag_snapshot(v_row.ingredient_id, v_row.tag);
+  UPDATE ingredient_tags SET review_note = btrim(p_rationale) WHERE id = v_row.id;
+  PERFORM audit_ingredient_tag(v_row.ingredient_id, v_row.tag, 'review_tag', 'ai-review', v_before);
 END;
 $$;
 
@@ -193,7 +243,7 @@ BEGIN
   v_before := ingredient_tag_snapshot(p_id, p_tag);
   IF v_before IS NULL THEN RAISE EXCEPTION 'tag % is not on this ingredient', p_tag; END IF;
   IF v_before->>'review_status' = 'draft' THEN RETURN; END IF;
-  UPDATE ingredient_tags SET review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL WHERE ingredient_id = p_id AND tag = p_tag;
+  UPDATE ingredient_tags SET review_status = 'draft', reviewed_by = NULL, reviewed_at = NULL, review_note = NULL WHERE ingredient_id = p_id AND tag = p_tag;
   PERFORM audit_ingredient_tag(p_id, p_tag, 'unpublish_tag', p_actor, v_before);
 END;
 $$;
@@ -419,7 +469,7 @@ BEGIN
       RAISE EXCEPTION 'A later change to this ingredient is in the way: the alias is present again.';
     END IF;
     RETURN jsonb_build_object('audit_id', a.id, 'changes', jsonb_build_array(jsonb_build_object('field', 'alias', 'current', NULL, 'restored', a.before)));
-  ELSIF a.entity_type = 'ingredient' AND a.action IN ('upsert_tag', 'publish_tag', 'unpublish_tag', 'remove_tag') THEN
+  ELSIF a.entity_type = 'ingredient' AND a.action IN ('upsert_tag', 'publish_tag', 'review_tag', 'unpublish_tag', 'remove_tag') THEN
     IF NOT ingredient_tag_matches(a.entity_id, coalesce(a.after->>'tag', a.before->>'tag'), a.after) THEN
       RAISE EXCEPTION 'A later change to this ingredient is in the way: the % tag differs from this entry.', coalesce(a.after->>'tag', a.before->>'tag');
     END IF;
@@ -488,7 +538,7 @@ BEGIN
     UPDATE products SET updated_at = now() WHERE id = a.entity_id;
   ELSIF a.action = 'add_alias' THEN
     DELETE FROM ingredient_aliases WHERE ingredient_id = a.entity_id AND alias = a.after->>'alias' AND language = a.after->>'language';
-  ELSIF a.action IN ('upsert_tag', 'publish_tag', 'unpublish_tag', 'remove_tag') THEN
+  ELSIF a.action IN ('upsert_tag', 'publish_tag', 'review_tag', 'unpublish_tag', 'remove_tag') THEN
     PERFORM restore_ingredient_tag(a.entity_id, coalesce(a.after->>'tag', a.before->>'tag'), a.before);
   ELSIF a.action = 'remove_alias' THEN
     INSERT INTO ingredient_aliases(ingredient_id, alias, alias_type, language)
@@ -533,6 +583,8 @@ BEGIN
     'ingredient_tag_snapshot(UUID,TEXT)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
     'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'lock_taggable_ingredient(UUID)', 'ingredient_tag_catalog_snapshot(TEXT)',
     'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)',
+    'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)', 'lock_ai_reviewable_tag(UUID,TEXT)',
+    'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)',
     'curator_undo_plan(UUID)', 'undo_curator_change(UUID,TEXT,TEXT)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);

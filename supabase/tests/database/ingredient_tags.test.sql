@@ -51,15 +51,17 @@ SELECT throws_ok($$INSERT INTO ingredient_tag_catalog(slug, label, kind, descrip
 SELECT ok(NOT has_function_privilege('anon', f, 'EXECUTE'), 'anon cannot execute ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)']) f;
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
+  'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(NOT has_function_privilege('authenticated', f, 'EXECUTE'), 'authenticated cannot execute ' || f) FROM unnest(ARRAY[
   'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'restore_ingredient_tag(UUID,TEXT,JSONB)',
-  'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'ingredient_tag_matches(UUID,TEXT,JSONB)']) f;
+  'audit_ingredient_tag(UUID,TEXT,TEXT,TEXT,JSONB)', 'ingredient_tag_matches(UUID,TEXT,JSONB)', 'mark_ingredient_tag_published(UUID,TEXT,TEXT,TEXT)',
+  'lock_ai_reviewable_tag(UUID,TEXT)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 SELECT ok(has_function_privilege('service_role', f, 'EXECUTE') AND (SELECT prosecdef AND proconfig = ARRAY['search_path=public'] FROM pg_proc WHERE oid = f::regprocedure),
   'service can execute definer-bounded ' || f) FROM unnest(ARRAY[
   'upsert_ingredient_tag(UUID,TEXT,JSONB,TEXT)', 'publish_ingredient_tag(UUID,TEXT,TEXT)', 'unpublish_ingredient_tag(UUID,TEXT,TEXT)',
   'remove_ingredient_tag(UUID,TEXT,TEXT)', 'save_ingredient_tag_catalog_entry(TEXT,TEXT,TEXT,TEXT,TEXT[],TEXT[],TEXT[],TEXT[],BOOLEAN,BOOLEAN,INTEGER,BOOLEAN,TEXT)',
-  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)']) f;
+  'ingredient_tag_candidates(INTEGER,TEXT[])', 'propose_ingredient_tags(TEXT,JSONB)', 'ai_publish_ingredient_tag(UUID,TEXT)', 'ai_reject_ingredient_tag(UUID,TEXT)']) f;
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);
@@ -201,6 +203,73 @@ SELECT is(pg_temp.visible_tags('anon', '65000000-0000-0000-0000-000000000102'), 
 SELECT is(preview_curator_undo(ARRAY[(SELECT id FROM curator_audit WHERE entity_type = 'ingredient_tag' AND action = 'create' ORDER BY seq DESC LIMIT 1)])->0->>'error',
   'This kind of change cannot be undone.', 'catalog inserts are deactivated, not undone');
 SELECT throws_ok($$DELETE FROM ingredient_tag_catalog WHERE slug = 'zz_soothing'$$, '23503', NULL, 'catalog tags in use cannot be deleted');
+
+CREATE FUNCTION pg_temp.tag_id(p_tag TEXT) RETURNS UUID LANGUAGE sql AS $$
+  SELECT id FROM ingredient_tags WHERE ingredient_id = '65000000-0000-0000-0000-000000000104' AND tag = p_tag;
+$$;
+SELECT is(propose_ingredient_tags('import', '[
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"retinoid","source":{"name":"Glowly curated INCI list","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"hydrating","source":{"name":"Uncited list"}},
+    {"ingredient_id":"65000000-0000-0000-0000-000000000104","tag":"pore_clogging","source":{"name":"CosIng","url":"https://ec.europa.eu/growth/tools-databases/cosing/"}}]'),
+  3, 'machine drafts for AI review');
+SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'brightening', '{"name":"Curator note","reference":"p. 3"}', 'Reviewer');
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '65000000-0000-0000-0000-000000000999', true);
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'Retinol is a retinoid'),
+  '42501', NULL, 'app users and curators through the app cannot AI-publish');
+SELECT throws_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'No'),
+  '42501', NULL, 'app users and curators through the app cannot AI-reject');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub', '', true);
+
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('hydrating'), 'Glycerin is a humectant'),
+  'P0001', 'the hydrating tag needs a cited source with a url or reference before publishing', 'AI publish uses the citation guard');
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('pore_clogging'), 'Listed as comedogenic'),
+  'P0001', 'the pore_clogging tag needs a cited comedogenicity study before publishing', 'AI publish needs a comedogenicity study for pore_clogging');
+SELECT throws_ok(format('SELECT publish_ingredient_tag(%L, %L, %L)', '65000000-0000-0000-0000-000000000104', 'pore_clogging', 'Reviewer'),
+  'P0001', 'the pore_clogging tag needs a cited comedogenicity study before publishing', 'curator publish needs a comedogenicity study for pore_clogging');
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('brightening'), 'Looks right'),
+  'P0001', 'AI review only applies to import or llm drafts', 'AI review never touches curator rows');
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), '  '),
+  'P0001', 'an AI review needs a rationale', 'AI review needs a rationale');
+SELECT throws_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), repeat('x', 201)),
+  '23514', NULL, 'rationale is at most 200 characters');
+SELECT throws_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', '65000000-0000-0000-0000-00000000dead', 'x'),
+  'P0001', 'ingredient tag 65000000-0000-0000-0000-00000000dead not found', 'unknown tag ids are refused');
+SELECT is((SELECT count(*) FROM ingredient_tags WHERE ingredient_id = '65000000-0000-0000-0000-000000000104' AND (review_status = 'published' OR review_note IS NOT NULL)),
+  0::BIGINT, 'refused AI reviews wrote nothing');
+
+SELECT lives_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), ' Aqua is water, not a retinoid '), 'AI rejection is recorded');
+SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('retinoid')$$,
+  $$VALUES ('draft', NULL::TEXT, 'Aqua is water, not a retinoid')$$, 'rejected tag stays a draft with its rationale');
+SELECT results_eq($$SELECT actor, before->>'review_note', after->>'review_note' FROM curator_audit WHERE id = pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'review_tag')$$,
+  $$VALUES ('ai-review', NULL::TEXT, 'Aqua is water, not a retinoid')$$, 'AI rejection is audited');
+SELECT lives_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'Aqua is water, not a retinoid'), 'repeating a rejection is a no-op');
+SELECT is((SELECT count(*) FROM curator_audit WHERE entity_id = '65000000-0000-0000-0000-000000000104' AND action = 'review_tag'), 1::BIGINT, 'repeated rejection is not re-audited');
+SELECT is(pg_temp.visible_tags('anon', '65000000-0000-0000-0000-000000000104'), '{}'::TEXT[], 'rejected drafts stay hidden');
+
+SELECT lives_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'Listed as a retinoid in the curated INCI list'), 'AI publishes a cited draft');
+SELECT results_eq($$SELECT review_status, reviewed_by, reviewed_at IS NOT NULL, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('retinoid')$$,
+  $$VALUES ('published', 'ai-review', true, 'Listed as a retinoid in the curated INCI list')$$, 'AI publish records reviewer, time and rationale');
+SELECT results_eq($$SELECT actor, before->>'review_status', after->>'reviewed_by', after->>'review_note' FROM curator_audit WHERE id = pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'publish_tag')$$,
+  $$VALUES ('ai-review', 'draft', 'ai-review', 'Listed as a retinoid in the curated INCI list')$$, 'AI publish is audited with its rationale');
+SELECT is(pg_temp.visible_tags('anon', '65000000-0000-0000-0000-000000000104'), ARRAY['retinoid'], 'AI-published tag is visible to anon');
+SELECT throws_ok(format('SELECT ai_reject_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'Changed my mind'),
+  'P0001', 'AI review cannot reject a published tag', 'AI review cannot reject a published tag');
+SELECT lives_ok($$SELECT undo_curator_change(pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'publish_tag'), 'Reviewer', 'AI approval was wrong')$$, 'curator undoes the AI publish');
+SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('retinoid')$$,
+  $$VALUES ('draft', NULL::TEXT, 'Aqua is water, not a retinoid')$$, 'undo restores the rejected draft');
+SELECT lives_ok($$SELECT undo_curator_change(pg_temp.last_audit('65000000-0000-0000-0000-000000000104', 'review_tag'), 'Reviewer', 'Clear the AI rejection')$$, 'curator undoes the AI rejection');
+SELECT is((SELECT review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('retinoid')), NULL::TEXT, 'undo clears the rationale');
+SELECT lives_ok(format('SELECT ai_publish_ingredient_tag(%L, %L)', pg_temp.tag_id('retinoid'), 'Listed as a retinoid'), 'AI publishes again');
+SELECT lives_ok($$SELECT unpublish_ingredient_tag('65000000-0000-0000-0000-000000000104', 'retinoid', 'Reviewer')$$, 'curator unpublishes the AI tag');
+SELECT results_eq($$SELECT review_status, reviewed_by, review_note FROM ingredient_tags WHERE id = pg_temp.tag_id('retinoid')$$,
+  $$VALUES ('draft', NULL::TEXT, NULL::TEXT)$$, 'unpublish clears the AI rationale');
+
+SELECT lives_ok($$SELECT upsert_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', '{"name":"Fulton 1984 comedogenicity study","reference":"J Soc Cosmet Chem 35:1"}', 'Reviewer')$$,
+  'curator cites a comedogenicity study');
+SELECT lives_ok($$SELECT publish_ingredient_tag('65000000-0000-0000-0000-000000000104', 'pore_clogging', 'Reviewer')$$, 'studied pore_clogging publishes');
 
 SELECT * FROM finish();
 ROLLBACK;
