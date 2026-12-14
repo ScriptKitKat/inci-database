@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from postgrest.exceptions import APIError as DatabaseError
 from typer.testing import CliRunner
 
 from submission_pipeline import cli, db, ingredient_tags
@@ -860,6 +861,7 @@ def test_review_dry_run_calls_model_writes_nothing_and_writes_json_report(
         "rejected": 1,
         "published": 0,
         "recorded_rejections": 0,
+        "publish_failed": 0,
         "invalid": 0,
         "failed": 0,
     }
@@ -916,6 +918,7 @@ def test_review_publish_writes_decisions_skips_import_curator_and_published_and_
         "rejected": 1,
         "published": 1,
         "recorded_rejections": 1,
+        "publish_failed": 0,
         "invalid": 0,
         "failed": 0,
     }
@@ -1024,3 +1027,78 @@ def test_cli_review_requires_exactly_one_mode(review_db, fake_llm, tmp_path, mon
     assert custom_report.exists()
     assert review_db.published == [("tag-linalool", "Annex III match")]
     assert review_db.rejected == [("tag-glycerin", "Not a drying alcohol")]
+
+
+def test_review_publish_api_error_records_publish_failed_and_continues(
+    review_db, fake_llm, tmp_path, monkeypatch
+):
+    third = REVIEW_DRAFT_LLM | {"tag_id": "tag-aqua", "inci_name": "Aqua", "tag": "hydrating"}
+    review_db.drafts = [REVIEW_DRAFT_LLM_LINALOOL, REVIEW_DRAFT_LLM, third]
+    long_message = "the pore_clogging tag needs a cited source: " + ("x" * 250)
+
+    def publish_with_error(tag_id, rationale):
+        if tag_id == "tag-linalool":
+            raise DatabaseError({"message": long_message, "code": "P0001"})
+        review_db.published.append((tag_id, rationale))
+
+    monkeypatch.setattr(db, "ai_publish_ingredient_tag", publish_with_error)
+    fake_llm.sync_responses = [
+        review_batch_response([
+            ("tag-linalool", True, "Listed in EU Annex III"),
+            ("tag-glycerin", True, "Supported by CosIng"),
+            ("tag-aqua", False, "Aqua is a solvent"),
+        ])
+    ]
+    report = tmp_path / "publish_failed.json"
+    result = CliRunner().invoke(
+        cli.app, ["tags", "review", "--publish", "--report", str(report)]
+    )
+    assert result.exit_code == 0, result.output
+    expected_rationale = long_message[: ingredient_tags.REVIEW_RATIONALE_MAX_LEN]
+    assert f"publish_failed: Linalool: fragrance_allergen ({expected_rationale})" in result.stdout
+    assert "'publish_failed': 1" in result.stdout
+    assert review_db.published == [("tag-glycerin", "Supported by CosIng")]
+    assert review_db.rejected == [("tag-aqua", "Aqua is a solvent")]
+    rows = json.loads(report.read_text(encoding="utf-8"))
+    assert [(row["ingredient"], row["decision"], row["rationale"]) for row in rows] == [
+        ("Linalool", "publish_failed", expected_rationale),
+        ("Glycerin", "approved", "Supported by CosIng"),
+        ("Aqua", "rejected", "Aqua is a solvent"),
+    ]
+
+
+def test_review_reject_api_error_records_publish_failed_and_continues(
+    review_db, fake_llm, monkeypatch
+):
+    def reject_with_error(tag_id, rationale):
+        if tag_id == "tag-linalool":
+            raise DatabaseError(
+                {"message": "AI review cannot reject a published tag", "code": "P0001"}
+            )
+        review_db.rejected.append((tag_id, rationale))
+
+    monkeypatch.setattr(db, "ai_reject_ingredient_tag", reject_with_error)
+    fake_llm.sync_responses = [
+        review_batch_response([
+            ("tag-linalool", False, "Not supported"),
+            ("tag-glycerin", True, "Supported by CosIng"),
+        ])
+    ]
+    run = ingredient_tags.run_review(publish=True)
+    assert run.counters == {
+        "drafts": 2,
+        "skipped": 0,
+        "approved": 1,
+        "rejected": 1,
+        "published": 1,
+        "recorded_rejections": 0,
+        "publish_failed": 1,
+        "invalid": 0,
+        "failed": 0,
+    }
+    assert [(entry.tag_id, entry.decision, entry.rationale) for entry in run.entries] == [
+        ("tag-linalool", "publish_failed", "AI review cannot reject a published tag"),
+        ("tag-glycerin", "approved", "Supported by CosIng"),
+    ]
+    assert review_db.rejected == []
+    assert review_db.published == [("tag-glycerin", "Supported by CosIng")]

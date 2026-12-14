@@ -11,6 +11,7 @@ from typing import Any
 
 from anthropic import APIError as AnthropicError
 from httpx import HTTPError
+from postgrest.exceptions import APIError as DatabaseError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import db
@@ -487,6 +488,18 @@ def write_review_report(path: Path, entries: list[ReviewEntry]) -> None:
     path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _review_entry(row: dict[str, Any], decision: str, rationale: str) -> ReviewEntry:
+    return ReviewEntry(
+        row["tag_id"],
+        row["inci_name"],
+        row["tag"],
+        row["origin"],
+        row["source"],
+        decision,
+        rationale[:REVIEW_RATIONALE_MAX_LEN],
+    )
+
+
 def run_review(
     *, publish: bool, report_path: Path | None = None, batch_size: int = DEFAULT_BATCH_SIZE
 ) -> ReviewRun:
@@ -499,6 +512,7 @@ def run_review(
             "rejected": 0,
             "published": 0,
             "recorded_rejections": 0,
+            "publish_failed": 0,
             "invalid": 0,
             "failed": 0,
         }
@@ -520,17 +534,7 @@ def run_review(
             log.warning("reviewing batch of %d tags failed: %s", len(batch), error)
             for row in batch:
                 run.counters["failed"] += 1
-                run.entries.append(
-                    ReviewEntry(
-                        row["tag_id"],
-                        row["inci_name"],
-                        row["tag"],
-                        row["origin"],
-                        row["source"],
-                        "failed",
-                        str(error)[:REVIEW_RATIONALE_MAX_LEN],
-                    )
-                )
+                run.entries.append(_review_entry(row, "failed", str(error)))
             continue
         valid, errors = parse_review_batch_result(text, [row["tag_id"] for row in batch])
         for row in batch:
@@ -539,17 +543,7 @@ def run_review(
                 detail = errors.get(tag_id, "invalid_tag_result")
                 log.warning("reviewing %s/%s invalid: %s", row["inci_name"], row["tag"], detail)
                 run.counters["invalid"] += 1
-                run.entries.append(
-                    ReviewEntry(
-                        tag_id,
-                        row["inci_name"],
-                        row["tag"],
-                        row["origin"],
-                        row["source"],
-                        "invalid",
-                        detail[:REVIEW_RATIONALE_MAX_LEN],
-                    )
-                )
+                run.entries.append(_review_entry(row, "invalid", detail))
                 continue
             verdict = valid[tag_id]
             if (
@@ -560,27 +554,32 @@ def run_review(
                 verdict = ReviewResult(approve=False, rationale=PORE_CLOGGING_RATIONALE)
             if verdict.approve:
                 run.counters["approved"] += 1
-                if publish:
-                    db.ai_publish_ingredient_tag(tag_id, verdict.rationale)
-                    run.counters["published"] += 1
                 decision = "approved"
+                write_call = db.ai_publish_ingredient_tag
+                success_counter = "published"
             else:
                 run.counters["rejected"] += 1
-                if publish:
-                    db.ai_reject_ingredient_tag(tag_id, verdict.rationale)
-                    run.counters["recorded_rejections"] += 1
                 decision = "rejected"
-            run.entries.append(
-                ReviewEntry(
-                    tag_id,
-                    row["inci_name"],
-                    row["tag"],
-                    row["origin"],
-                    row["source"],
-                    decision,
-                    verdict.rationale,
-                )
-            )
+                write_call = db.ai_reject_ingredient_tag
+                success_counter = "recorded_rejections"
+            rationale = verdict.rationale
+            if publish:
+                try:
+                    write_call(tag_id, verdict.rationale)
+                except DatabaseError as error:
+                    detail = error.message or str(error)
+                    log.warning(
+                        "recording review for %s/%s failed: %s",
+                        row["inci_name"],
+                        row["tag"],
+                        detail,
+                    )
+                    run.counters["publish_failed"] += 1
+                    decision = "publish_failed"
+                    rationale = detail
+                else:
+                    run.counters[success_counter] += 1
+            run.entries.append(_review_entry(row, decision, rationale))
     if report_path is not None:
         write_review_report(report_path, run.entries)
     return run
