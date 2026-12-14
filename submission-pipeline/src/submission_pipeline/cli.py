@@ -1,18 +1,25 @@
 """Submission pipeline CLI.
 
 `run` executes one full worker tick (the GitHub Actions cron entrypoint);
-`submit` creates a submission row for testing or manual entry.
+`submit` creates a submission row for testing or manual entry;
+`tags import` and `tags llm` draft ingredient tags for curator review.
 """
 
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import typer
 
 from .config import settings
 
+if TYPE_CHECKING:
+    from .ingredient_tags import TagRun
+
 app = typer.Typer(help="User-submission product verification pipeline.")
+tags_app = typer.Typer(help="Draft ingredient tags for curator review.")
+app.add_typer(tags_app, name="tags")
 
 STAGE_ORDER = ("poll", "intake", "submit_batch", "apply", "describe", "enrich", "purge")
 
@@ -73,6 +80,35 @@ def submit(
     _configure_logging()
     row = db.create_submission(brand, name, ingredients)
     typer.echo(row["id"])
+
+
+def _echo_tag_run(run: TagRun, dry_run: bool) -> None:
+    verb = "would draft" if dry_run else "draft"
+    for proposal in run.proposals:
+        typer.echo(f"{verb}: {proposal.inci_name}: {proposal.tag} ({proposal.source['name']})")
+    typer.echo(f"tags: {run.counters}")
+
+
+LIMIT_OPTION = typer.Option(100, "--limit", min=0, help="Top N ingredients by published use.")
+DRY_RUN_OPTION = typer.Option(False, "--dry-run", help="Print the drafts and write nothing.")
+
+
+@tags_app.command("import")
+def import_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
+    """Draft fragrance_allergen tags from the vendored EU Annex III list."""
+    from . import ingredient_tags
+
+    _configure_logging()
+    _echo_tag_run(ingredient_tags.run_import(limit, dry_run=dry_run), dry_run)
+
+
+@tags_app.command("llm")
+def llm_tags(limit: int = LIMIT_OPTION, dry_run: bool = DRY_RUN_OPTION) -> None:
+    """Draft tags proposed by the LLM from each ingredient's evidence."""
+    from . import ingredient_tags
+
+    _configure_logging()
+    _echo_tag_run(ingredient_tags.run_llm(limit, dry_run=dry_run), dry_run)
 
 
 if __name__ == "__main__":

@@ -463,3 +463,29 @@ def apply_enrichment(row: dict[str, Any], payload: dict[str, Any]) -> str:
         "p_payload": payload, "p_threshold": settings().enrich_confidence_threshold,
         "p_max_attempts": settings().max_attempts,
     }).execute().data
+
+
+def fetch_active_tag_catalog() -> list[dict[str, Any]]:
+    return (
+        client()
+        .table("ingredient_tag_catalog")
+        .select("slug, description")
+        .eq("active", True)
+        .order("sort_order")
+        .order("slug")
+        .execute()
+        .data
+        or []
+    )
+
+
+def fetch_tag_candidates(limit: int, allergen_names: list[str]) -> list[dict[str, Any]]:
+    return client().rpc("ingredient_tag_candidates", {
+        "p_limit": limit, "p_allergen_names": allergen_names,
+    }).execute().data or []
+
+
+def propose_ingredient_tags(origin: str, rows: list[dict[str, Any]]) -> int:
+    return int(client().rpc("propose_ingredient_tags", {
+        "p_origin": origin, "p_tags": rows,
+    }).execute().data)
