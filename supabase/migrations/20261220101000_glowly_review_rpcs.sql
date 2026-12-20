@@ -197,7 +197,7 @@ BEGIN
       WHERE submission_id = p_id AND position = tok.position;
     IF t->>'resolution' <> 'junk' THEN
       INSERT INTO product_ingredients(formula_id, position, raw_text, ingredient_id, is_optional)
-        VALUES (v_formula, tok.position, tok.raw_text, v_ingredient, coalesce((t->>'is_optional')::boolean, false));
+        VALUES (v_formula, tok.position, tok.raw_text, v_ingredient, coalesce((t->>'is_optional')::boolean, (tok.evidence->>'is_optional')::boolean, false));
       IF inci_normalize(tok.raw_text) <> (SELECT inci_normalize(inci_name) FROM ingredients WHERE id = v_ingredient) THEN
         INSERT INTO ingredient_aliases(ingredient_id, alias, alias_normalized) VALUES (v_ingredient, tok.raw_text, inci_normalize(tok.raw_text)) ON CONFLICT DO NOTHING;
       END IF;

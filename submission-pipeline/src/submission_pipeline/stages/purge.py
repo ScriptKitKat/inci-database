@@ -1,10 +1,17 @@
-"""Purge stage: drop rejected/duplicate submissions past retention."""
-
-from __future__ import annotations
+import logging
 
 from .. import db
-from ..config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def run() -> dict[str, int]:
-    return {"purged": db.purge_stale(settings().purge_days)}
+    counters = {"purged": 0, "failed": 0}
+    for row in db.purge_candidates():
+        try:
+            db.delete_submission_photos([photo["storage_path"] for photo in row["photos"]])
+            counters["purged"] += int(db.purge_submission(row["id"]))
+        except Exception:
+            logger.exception("Submission %s purge failed", row["id"])
+            counters["failed"] += 1
+    return counters
