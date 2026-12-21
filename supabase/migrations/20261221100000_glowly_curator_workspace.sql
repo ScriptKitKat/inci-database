@@ -12,7 +12,7 @@ $$;
 
 CREATE FUNCTION glowly_active_ingredient(p_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE v_actor uuid := require_glowly_curator(); 
+DECLARE v_actor uuid := require_glowly_curator();
 BEGIN
   PERFORM 1 FROM ingredients WHERE id = p_id AND merged_into_id IS NULL FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'active ingredient required'; END IF;

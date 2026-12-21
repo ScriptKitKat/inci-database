@@ -1,9 +1,7 @@
-import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import "./globals.css";
-
-export const metadata: Metadata = { title: "INCI review", description: "Curator review queue" };
-
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export const metadata = { title: "Glowly · Curator workspace" };
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>{children}</body>
