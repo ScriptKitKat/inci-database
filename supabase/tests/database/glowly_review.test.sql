@@ -18,7 +18,7 @@ CREATE TEMP TABLE flow(k text PRIMARY KEY, id uuid);
 INSERT INTO flow VALUES ('submission', submit_submission('Glowly','Cream','Glycerin, Waterr'));
 SELECT throws_ok($$SELECT submit_submission('Glowly','Cream','Glycerin, Waterr')$$, '23505', NULL, 'fingerprint deduplicates');
 SELECT throws_ok($$SELECT submit_submission('Glowly','Other','Glycerin', NULL, '[]', 'arbitrary')$$, '22023', NULL, 'caller cannot bypass fingerprint');
-SELECT ok(NOT has_function_privilege('service_role','approve_submission(uuid,jsonb,uuid,uuid,text)','EXECUTE'), 'worker cannot approve');
+SELECT ok(NOT has_function_privilege('service_role','approve_submission(uuid,jsonb,uuid,uuid,text,text,text,text)','EXECUTE'), 'worker cannot approve');
 SELECT ok(NOT has_function_privilege('service_role','publish_ingredient_draft(uuid,jsonb)','EXECUTE'), 'worker cannot publish');
 SELECT ok(NOT has_table_privilege('service_role','submissions','UPDATE'), 'worker cannot write approval directly');
 SELECT ok(NOT has_table_privilege('service_role','ingredient_profiles','INSERT'), 'worker cannot publish ratings directly');

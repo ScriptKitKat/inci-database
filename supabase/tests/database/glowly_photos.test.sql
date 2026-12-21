@@ -25,6 +25,8 @@ SELECT is((SELECT count(*) FROM product_images),2::bigint,'product images insert
 SELECT ok(NOT EXISTS (SELECT 1 FROM product_images i LEFT JOIN storage.objects o ON o.bucket_id='product-images' AND o.name=i.storage_path WHERE o.id IS NULL),'approved image paths exist in public bucket');
 SELECT is((SELECT uploaded_by FROM product_images LIMIT 1),'40000000-0000-0000-0000-000000000001'::uuid,'photo uploader retained');
 SET LOCAL ROLE authenticated;
+SELECT lives_ok($$INSERT INTO storage.objects(bucket_id,name) VALUES ('product-images','curator.jpg')$$,'curator may copy approved images');
+SELECT set_config('request.jwt.claims','{"sub":"40000000-0000-0000-0000-000000000001","role":"authenticated"}',true);
 SELECT throws_ok($$INSERT INTO storage.objects(bucket_id,name) VALUES ('product-images','unauthorized.jpg')$$,'42501',NULL,'public bucket read only for app');
 RESET ROLE;
 SELECT * FROM finish();
