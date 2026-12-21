@@ -1,0 +1,17 @@
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SELECT no_plan();
+CREATE TEMP TABLE lookup_baseline AS SELECT count(*) AS total FROM audit_log WHERE entity_type='cosing_lookup';
+INSERT INTO ingredients(inci_name) VALUES ('Missing ingredient'),('Glycerin'),('Not checked');
+SELECT record_cosing_lookup('Missing ingredient',NULL);
+SELECT record_cosing_lookup('Glycerin','{"inci_name":"GLYCERIN","ref_no":"34040","url":"https://ec.europa.eu/growth/tools-databases/cosing/details/34040"}');
+SELECT is((cached_cosing_lookup('  GLYCERIN  ')->'result'->>'ref_no'),'34040','lookup cache is case insensitive');
+SELECT is(cached_cosing_lookup('Missing ingredient')->'result','null'::jsonb,'negative lookups cached');
+SELECT is(cached_cosing_lookup('Unknown'),NULL::jsonb,'unqueried names distinguishable from negative results');
+SELECT is((SELECT count(*) FROM ingredient_verification_candidates()),2::bigint,'worker skips names already checked with no exact result');
+SELECT is((SELECT count(*) FROM ingredient_work_queue(false)),3::bigint,'manual queue retains unmatched names');
+SELECT is((SELECT count(*) - (SELECT total FROM lookup_baseline) FROM audit_log WHERE entity_type='cosing_lookup'),2::bigint,'lookups auditable');
+SELECT ok(NOT has_function_privilege('authenticated','ingredient_verification_candidates(int)','EXECUTE'),'automation queue restricted to worker');
+SELECT ok(NOT has_function_privilege('authenticated','record_cosing_lookup(text,jsonb)','EXECUTE'),'lookup cache writes restricted to worker');
+SELECT * FROM finish();
+ROLLBACK;

@@ -21,8 +21,6 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      REMOTE_SUPABASE_URL: ${{ secrets.REMOTE_SUPABASE_URL }}
-      REMOTE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.REMOTE_SUPABASE_PUBLISHABLE_KEY }}
 
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +32,7 @@ jobs:
       - name: Check worker configuration
         run: |
           missing=0
-          for name in ANTHROPIC_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY REMOTE_SUPABASE_URL REMOTE_SUPABASE_PUBLISHABLE_KEY; do
+          for name in ANTHROPIC_API_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not configured as a GitHub Actions secret"
               missing=1
