@@ -34,3 +34,19 @@ def test_every_draft_item_requires_a_source_and_content(proposal):
 def test_summary_can_be_proposed_without_rating():
     proposal = [{"kind": "summary", "summary": "Humectant", "source_url": "https://example.test"}]
     assert llm.validate_proposal(proposal) == proposal
+
+
+def test_proposal_receives_controlled_vocabulary(monkeypatch):
+    vocabulary = {"tags": [{"type": "benefit", "label": "Hydrating"}], "functions": []}
+    prompts = []
+    proposal = [{"kind": "tag", "type": "benefit", "label": "Hydrating", "source_url": "https://example.test"}]
+    monkeypatch.setattr(llm, "message_json", lambda prompt, **kwargs: prompts.append(prompt) or proposal)
+    assert llm.propose_details({"inci_name": "Water"}, [], vocabulary) == proposal
+    assert '"vocabulary"' in prompts[0]
+    assert '"Hydrating"' in prompts[0]
+
+
+def test_proposal_rejects_invented_vocabulary(monkeypatch):
+    monkeypatch.setattr(llm, "message_json", lambda *args, **kwargs: [{"kind": "function", "code": "invented", "label": "Invented", "source_url": "https://example.test"}])
+    with pytest.raises(ValueError, match="controlled vocabulary"):
+        llm.propose_details({"inci_name": "Water"}, [], {"tags": [], "functions": []})

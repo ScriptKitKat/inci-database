@@ -5,12 +5,20 @@ from .. import db, llm
 logger = logging.getLogger(__name__)
 
 
-def run() -> dict[str, int]:
+def run(ingredient_ids: list[str] | None = None, limit: int | None = None) -> dict[str, int]:
     counters = {"drafted": 0, "skipped": 0, "failed": 0}
-    for ingredient in db.ingredient_queue(True):
+    candidates = (
+        db.draft_candidates(ingredient_ids)
+        if ingredient_ids is not None
+        else db.ingredient_queue(True, limit)
+    )
+    if ingredient_ids is not None:
+        counters["skipped"] = len(ingredient_ids) - len(candidates)
+    vocabulary = db.vocabulary()
+    for ingredient in candidates:
         try:
             ingredient_id = ingredient["ingredient_id"]
-            proposal = llm.propose_details(ingredient, db.ingredient_sources(ingredient_id))
+            proposal = llm.propose_details(ingredient, db.ingredient_sources(ingredient_id), vocabulary)
             if proposal and db.create_draft(ingredient_id, proposal):
                 counters["drafted"] += 1
             else:

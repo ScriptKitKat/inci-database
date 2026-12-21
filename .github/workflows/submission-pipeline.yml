@@ -2,8 +2,18 @@ name: Submission pipeline
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [pipeline, drafts]
+        default: pipeline
+      ingredient_ids:
+        type: string
+        required: false
+      draft_limit:
+        type: string
+        required: false
   schedule:
-    # Offset from the start of the hour, when scheduled Actions are busiest.
     - cron: "04 * * * *"
 
 permissions:
@@ -44,4 +54,16 @@ jobs:
         run: python -m pip install -e submission-pipeline
 
       - name: Process submissions
-        run: submission-pipeline run
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INGREDIENT_IDS: ${{ inputs.ingredient_ids }}
+          DRAFT_LIMIT: ${{ inputs.draft_limit }}
+        run: |
+          args=(run --mode pipeline)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_MODE" = "drafts" ]; then
+            args=(run --mode drafts)
+            if [ -n "$INGREDIENT_IDS" ]; then args+=(--ingredient-ids "$INGREDIENT_IDS"); fi
+            if [ -n "$DRAFT_LIMIT" ]; then args+=(--draft-limit "$DRAFT_LIMIT"); fi
+          fi
+          submission-pipeline "${args[@]}"

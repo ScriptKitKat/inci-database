@@ -57,11 +57,11 @@ def cache_cosing(name: str, result: dict[str, Any] | None) -> None:
     rpc("record_cosing_lookup", {"p_name": name, "p_result": result})
 
 
-def ingredient_queue(verified: bool) -> list[dict[str, Any]]:
+def ingredient_queue(verified: bool, limit: int | None = None) -> list[dict[str, Any]]:
     if not verified:
         return rpc("ingredient_verification_candidates", {"p_limit": settings().claim_limit}) or []
     return rpc("ingredient_work_queue", {
-        "p_verified": True, "p_limit": settings().claim_limit,
+        "p_verified": True, "p_limit": limit if limit is not None else settings().claim_limit,
     }) or []
 
 
@@ -98,3 +98,20 @@ def purge_submission(submission_id: str) -> bool:
     return bool(rpc("purge_submission", {
         "p_id": submission_id, "purge_days": settings().purge_days,
     }))
+
+
+def draft_candidates(ingredient_ids: list[str]) -> list[dict[str, Any]]:
+    by_id = {}
+    for offset in range(0, len(ingredient_ids), 100):
+        rows = client().table("ingredients").select("id,inci_name").in_(
+            "id", ingredient_ids[offset:offset + 100]
+        ).not_.is_("verified_at", "null").is_("merged_into_id", "null").execute().data or []
+        by_id.update({row["id"]: row for row in rows})
+    return [dict(by_id[key], ingredient_id=key) for key in ingredient_ids if key in by_id]
+
+
+def vocabulary() -> dict[str, list[dict[str, Any]]]:
+    return {
+        "tags": client().table("tags").select("type,label").execute().data or [],
+        "functions": client().table("functions").select("code,label,description").execute().data or [],
+    }

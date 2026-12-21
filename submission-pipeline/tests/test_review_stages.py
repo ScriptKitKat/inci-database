@@ -16,8 +16,9 @@ def test_verification_keeps_non_cosing_names_manual(monkeypatch):
 
 def test_drafts_are_only_proposed(monkeypatch):
     ingredient = {"ingredient_id": "one", "inci_name": "Glycerin"}
-    monkeypatch.setattr(db, "ingredient_queue", lambda verified: [ingredient] if verified else [])
+    monkeypatch.setattr(db, "ingredient_queue", lambda verified, limit=None: [ingredient] if verified else [])
     monkeypatch.setattr(db, "ingredient_sources", lambda ingredient_id: [])
+    monkeypatch.setattr(db, "vocabulary", lambda: {"tags": [], "functions": []})
     proposal = [{"kind": "summary", "summary": "Humectant", "source_url": "https://example.test"}]
     monkeypatch.setattr(llm, "propose_details", lambda *args: proposal)
     drafted = []

@@ -77,7 +77,10 @@ def validate_proposal(value: Any) -> list[dict[str, Any]]:
     return value
 
 
-def propose_details(ingredient: dict[str, Any], sources: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+def propose_details(
+    ingredient: dict[str, Any], sources: list[dict[str, Any]],
+    vocabulary: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]] | None:
     value = message_json(
         "Research this verified ingredient and propose a small draft for HUMAN review. "
         "Open actual sources; omit claims without a source you accessed. Return null if there "
@@ -89,7 +92,23 @@ def propose_details(ingredient: dict[str, Any], sources: list[dict[str, Any]]) -
         "scope=am/pm/eye_area/lips/broken_skin,severity=info/caution/avoid,message); "
         "regulation(authority,status=allowed/restricted/prohibited/not_listed,checked_at=YYYY-MM-DD, "
         "annex_ref,max_concentration,conditions). CosIng existence alone does not prove a "
-        "rating or regulatory approval. Input: " + json.dumps({"ingredient": ingredient, "sources": sources}),
+        "rating or regulatory approval. Choose functions and tags only from the controlled vocabulary; "
+        "omit assignments when none apply. Input: "
+        + json.dumps({"ingredient": ingredient, "sources": sources, "vocabulary": vocabulary}),
         research=True,
     )
-    return validate_proposal(value) if value is not None else None
+    if value is None:
+        return None
+    proposal = validate_proposal(value)
+    for item in proposal:
+        if item["kind"] == "function" and not any(
+            item["code"] == row["code"] and item["label"] == row["label"]
+            for row in vocabulary["functions"]
+        ):
+            raise ValueError("function must come from the controlled vocabulary")
+        if item["kind"] == "tag" and not any(
+            item["type"] == row["type"] and item["label"] == row["label"]
+            for row in vocabulary["tags"]
+        ):
+            raise ValueError("tag must come from the controlled vocabulary")
+    return proposal

@@ -1,12 +1,21 @@
 import logging
+from enum import Enum
+from typing import Annotated
+from uuid import UUID
 
 import typer
 
 from .config import settings
 from .stages import drafts, intake, purge, verify
 
-app = typer.Typer(help="Prepare product submissions and ingredient drafts for human review.")
-STAGES = {"intake": intake.run, "verify": verify.run, "drafts": drafts.run, "purge": purge.run}
+app = typer.Typer(help="Prepare product submissions and on-demand ingredient drafts.")
+PIPELINE_STAGES = ("intake", "verify", "purge")
+STAGES = {"intake": intake.run, "verify": verify.run, "purge": purge.run}
+
+
+class Mode(str, Enum):
+    pipeline = "pipeline"
+    drafts = "drafts"
 
 
 @app.callback()
@@ -15,15 +24,31 @@ def configure_logging() -> None:
 
 
 @app.command()
-def run(stage: str | None = typer.Option(None, "--stage")) -> None:
-    if stage is not None and stage not in STAGES:
-        raise typer.BadParameter("stage must be one of " + ", ".join(STAGES))
-    failed = 0
-    for name in [stage] if stage else STAGES:
-        counters = STAGES[name]()
-        failed += counters.get("failed", 0)
+def run(
+    mode: Annotated[Mode, typer.Option("--mode")] = Mode.pipeline,
+    stage: Annotated[str | None, typer.Option("--stage")] = None,
+    ingredient_ids: Annotated[str | None, typer.Option("--ingredient-ids")] = None,
+    draft_limit: Annotated[int | None, typer.Option("--draft-limit", min=1, max=100)] = None,
+) -> None:
+    if mode == Mode.pipeline:
+        if ingredient_ids is not None or draft_limit is not None:
+            raise typer.BadParameter("draft options require --mode drafts")
+        if stage is not None and stage not in PIPELINE_STAGES:
+            raise typer.BadParameter("stage must be one of " + ", ".join(PIPELINE_STAGES))
+        results = [(name, STAGES[name]()) for name in ([stage] if stage else PIPELINE_STAGES)]
+    else:
+        if stage is not None:
+            raise typer.BadParameter("--stage is only supported in pipeline mode")
+        ids = None
+        if ingredient_ids is not None:
+            try:
+                ids = list(dict.fromkeys(str(UUID(part.strip())) for part in ingredient_ids.split(",")))
+            except ValueError as error:
+                raise typer.BadParameter("ingredient IDs must be comma-separated UUIDs") from error
+        results = [("drafts", drafts.run(ingredient_ids=ids, limit=draft_limit))]
+    for name, counters in results:
         typer.echo(f"{name}: {counters}")
-    if failed:
+    if any(counters.get("failed", 0) for _, counters in results):
         raise typer.Exit(1)
 
 
