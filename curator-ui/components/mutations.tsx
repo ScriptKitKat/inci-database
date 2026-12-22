@@ -2,6 +2,7 @@
 import { useState, useTransition, type ReactNode } from "react";
 import { callRpc } from "@/app/actions";
 import type { Result, RpcName } from "@/lib/shared/types";
+import { optionLabel, optionValue, type Option } from "@/lib/shared/catalog";
 
 export function useMutation() {
   const [pending, start] = useTransition();
@@ -40,7 +41,7 @@ export type Field = {
   name: string;
   label: string;
   value?: string | number | null;
-  options?: string[];
+  options?: Option[];
   type?: "text" | "url" | "date" | "number" | "textarea";
   required?: boolean;
 };
@@ -64,7 +65,9 @@ export function RpcForm({
     Object.fromEntries(
       fields.map((field) => [
         field.name,
-        String(field.value ?? field.options?.[0] ?? ""),
+        String(
+          field.value ?? (field.options ? optionValue(field.options[0]) : ""),
+        ),
       ]),
     ),
   );
@@ -100,8 +103,8 @@ export function RpcForm({
               onChange={(event) => change(field.name, event.target.value)}
             >
               {field.options.map((o) => (
-                <option key={o} value={o}>
-                  {o}
+                <option key={optionValue(o)} value={optionValue(o)}>
+                  {optionLabel(o)}
                 </option>
               ))}
             </select>

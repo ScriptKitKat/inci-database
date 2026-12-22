@@ -1,4 +1,13 @@
-import type { Alias, Brand, BrandChoice, Ingredient, Snapshot } from "./types";
+import type {
+  Alias,
+  Audit,
+  Brand,
+  BrandChoice,
+  Draft,
+  Ingredient,
+  Snapshot,
+  Token,
+} from "./types";
 
 export function isCurator(
   user: { app_metadata?: Record<string, unknown> } | null | undefined,
@@ -44,16 +53,160 @@ export function brandPayload(choice: BrandChoice | null) {
 export function instantAllowed(ids: string[]) {
   return ids.length >= 1 && ids.length <= 5;
 }
-export function submissionRows(data: Snapshot, tab: string) {
-  const failed = new Set(
-    data.submission_jobs
-      .filter((j) => j.last_error !== null || j.attempts >= 3)
-      .map((j) => j.submission_id),
+export const historyStatuses = [
+  "approved",
+  "rejected",
+  "duplicate",
+  "pending",
+] as const;
+export type HistoryStatus = (typeof historyStatuses)[number];
+export function submissionRows(
+  data: Snapshot,
+  status: "ready" | HistoryStatus,
+) {
+  return data.submissions
+    .filter((s) => s.status === status)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+export function failedSubmissions(data: Snapshot) {
+  return data.submissions
+    .filter((s) => s.status === "pending")
+    .flatMap((submission) => {
+      const job = data.submission_jobs.find(
+        (j) =>
+          j.submission_id === submission.id &&
+          (j.last_error !== null || j.attempts >= 3),
+      );
+      return job ? [{ submission, job }] : [];
+    });
+}
+export type TokenEdit = { resolution: string; ingredient_id: string | null };
+export function reviewTokens(
+  tokens: Token[],
+  submissionId: string,
+  edits: Record<number, TokenEdit>,
+) {
+  return tokens
+    .filter((t) => t.submission_id === submissionId)
+    .sort((a, b) => a.position - b.position)
+    .map((t) => {
+      const suggested = t.ingredient_id ?? t.suggested_ingredient_id;
+      return {
+        ...t,
+        ...(edits[t.position] ?? {
+          ingredient_id: suggested,
+          resolution:
+            t.resolution === "pending" && suggested ? "matched" : t.resolution,
+        }),
+      };
+    });
+}
+const cosingDetails =
+  "https://ec.europa.eu/growth/tools-databases/cosing/details/";
+export function cosingDetailsUrl(ref: string) {
+  return cosingDetails + ref;
+}
+export function cosingRefFromUrl(url: string) {
+  return (
+    /^https?:\/\/ec\.europa\.eu\/growth\/tools-databases\/cosing\/details\/(\d+)\/?(?:[?#]\S*)?$/.exec(
+      url.trim(),
+    )?.[1] ?? null
   );
-  return data.submissions.filter((s) =>
-    tab === "failed"
-      ? s.status === "pending" && failed.has(s.id)
-      : s.status === tab,
+}
+export type CosingSource = { url: string; ref: string };
+export function syncCosingSource(
+  current: CosingSource,
+  change: { url: string } | { ref: string },
+): CosingSource {
+  if ("url" in change)
+    return {
+      url: change.url,
+      ref: cosingRefFromUrl(change.url) ?? current.ref,
+    };
+  const ref = change.ref.trim();
+  return /^\d+$/.test(ref) &&
+    (!current.url.trim() || cosingRefFromUrl(current.url) !== null)
+    ? { ref: change.ref, url: cosingDetailsUrl(ref) }
+    : { ...current, ref: change.ref };
+}
+export const reversibleAuditActions = [
+  "create",
+  "update",
+  "upsert",
+  "delete",
+  "rename",
+  "unverify",
+  "edit_formula",
+  "add_alias",
+  "remove_alias",
+  "upsert_profile",
+  "delete_profile",
+  "set_functions",
+  "set_tags",
+  "upsert_note",
+  "delete_note",
+  "upsert_warning",
+  "delete_warning",
+  "upsert_regulation",
+  "delete_regulation",
+  "add_source",
+  "remove_source",
+];
+const reversibleEntityTypes = [
+  "brand",
+  "product",
+  "product_formula",
+  "ingredient",
+  "ingredient_profile",
+  "ingredient_alias",
+  "ingredient_function",
+  "ingredient_tag",
+  "ingredient_note",
+  "ingredient_warning",
+  "ingredient_regulation",
+  "ingredient_source",
+  "ingredient_interaction",
+  "tag",
+  "function",
+];
+export type UndoState = "reversible" | "undone" | "not_reversible";
+export function auditUndoState(row: Audit, log: Audit[]): UndoState | null {
+  if (row.action === "undo") return null;
+  if (
+    log.some(
+      (a) => a.action === "undo" && a.payload?.reverted_audit_id === row.id,
+    )
+  )
+    return "undone";
+  return reversibleAuditActions.includes(row.action) &&
+    reversibleEntityTypes.includes(row.entity_type) &&
+    (row.before != null || row.after != null)
+    ? "reversible"
+    : "not_reversible";
+}
+function auditSnapshot(row: Audit): Record<string, unknown> {
+  const value = row.after ?? row.before;
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+export function auditIngredientId(row: Audit, drafts: Draft[]) {
+  if (row.entity_type === "ingredient") return row.entity_id;
+  if (row.entity_type === "ingredient_draft")
+    return drafts.find((d) => d.id === row.entity_id)?.ingredient_id ?? null;
+  const snapshot = auditSnapshot(row);
+  const id = snapshot.ingredient_id ?? snapshot.ingredient_a_id;
+  return row.entity_type.startsWith("ingredient_") && typeof id === "string"
+    ? id
+    : null;
+}
+export function auditTouches(row: Audit, entityId: string, drafts: Draft[]) {
+  const snapshot = auditSnapshot(row);
+  return (
+    row.entity_id === entityId ||
+    auditIngredientId(row, drafts) === entityId ||
+    (row.entity_type === "ingredient_interaction" &&
+      snapshot.ingredient_b_id === entityId)
   );
 }
 export function ingredientRows(

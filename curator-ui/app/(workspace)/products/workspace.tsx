@@ -54,7 +54,12 @@ function ProductForm({ data, product }: { data: Snapshot; product?: Product }) {
     >
       <label>
         Brand
-        <BrandPicker brands={data.brands} value={brand} onChange={setBrand} />
+        <BrandPicker
+          brands={data.brands}
+          value={brand}
+          onChange={setBrand}
+          createdOn="save"
+        />
       </label>
       <label>
         Product name

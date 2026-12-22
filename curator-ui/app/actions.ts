@@ -77,6 +77,31 @@ export async function runDrafts(
       : `${data?.results?.length - failures.length} draft(s) created.${failures.length ? ` ${failures.length} skipped: ${failures.map((row: { error: string }) => row.error).join("; ")}` : ""}`,
   };
 }
+async function dispatchWorker(
+  client: Awaited<ReturnType<typeof requireCurator>>["client"],
+): Promise<Result> {
+  const { error } = await client.functions.invoke("dispatch-draft-batch", {
+    body: { mode: "pipeline" },
+  });
+  return error
+    ? { error: error.message }
+    : {
+        message: "Worker run dispatched. Results appear here once it finishes.",
+      };
+}
+export async function runWorker(): Promise<Result> {
+  const { client } = await requireCurator();
+  return dispatchWorker(client);
+}
+export async function retryAndRunWorker(submissionId: string): Promise<Result> {
+  const { client } = await requireCurator();
+  const { error } = await client.rpc("retry_submission_job", {
+    p_id: submissionId,
+  });
+  if (error) return { error: error.message };
+  revalidatePath("/", "layout");
+  return dispatchWorker(client);
+}
 export async function suggestVocabulary(): Promise<Result> {
   const { client } = await requireCurator();
   const { data, error } = await client.functions.invoke("draft-ingredient", {

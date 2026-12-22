@@ -4,6 +4,7 @@ import { useState } from "react";
 import { runDrafts, suggestVocabulary, callRpc } from "@/app/actions";
 import type { Snapshot } from "@/lib/shared/types";
 import { instantAllowed } from "@/lib/shared/workspace";
+import { tagTypes } from "@/lib/shared/catalog";
 import { DraftEditor } from "@/components/DraftEditor";
 import { RpcForm, useMutation } from "@/components/mutations";
 function Vocabularies({ data }: { data: Snapshot }) {
@@ -72,31 +73,42 @@ function Vocabularies({ data }: { data: Snapshot }) {
       <div className="grid">
         <section className="panel">
           <h3>Tags</h3>
-          {data.tags.map((tag) => (
-            <details key={tag.id}>
-              <summary>
-                {tag.type} · {tag.label}{" "}
-                <span className="chip">
-                  {
-                    data.ingredient_tags.filter((a) => a.tag_id === tag.id)
-                      .length
-                  }{" "}
-                  uses
-                </span>
-              </summary>
-              <RpcForm
-                name="rename_tag"
-                params={{ p_id: tag.id }}
-                fields={[
-                  {
-                    name: "p_label",
-                    label: "Label",
-                    value: tag.label,
-                    required: true,
-                  },
-                ]}
-              />
-            </details>
+          {tagTypes.map((type) => (
+            <div className="record" key={type}>
+              <h4>{type.replaceAll("_", " ")}</h4>
+              {data.tags
+                .filter((tag) => tag.type === type)
+                .map((tag) => (
+                  <details key={tag.id}>
+                    <summary>
+                      {tag.label}{" "}
+                      <span className="chip">
+                        {
+                          data.ingredient_tags.filter(
+                            (a) => a.tag_id === tag.id,
+                          ).length
+                        }{" "}
+                        uses
+                      </span>
+                    </summary>
+                    <RpcForm
+                      name="rename_tag"
+                      params={{ p_id: tag.id }}
+                      fields={[
+                        {
+                          name: "p_label",
+                          label: "Label",
+                          value: tag.label,
+                          required: true,
+                        },
+                      ]}
+                    />
+                  </details>
+                ))}
+              {!data.tags.some((tag) => tag.type === type) && (
+                <small>No {type.replaceAll("_", " ")} tags yet.</small>
+              )}
+            </div>
           ))}
           <details>
             <summary>+ Add tag</summary>
@@ -106,7 +118,7 @@ function Vocabularies({ data }: { data: Snapshot }) {
                 {
                   name: "p_type",
                   label: "Type",
-                  options: ["benefit", "concern", "allergen", "skin_type"],
+                  options: tagTypes,
                 },
                 { name: "p_label", label: "Label", required: true },
               ]}

@@ -6,10 +6,12 @@ export function BrandPicker({
   brands,
   value,
   onChange,
+  createdOn = "approve",
 }: {
   brands: Brand[];
   value: BrandChoice | null;
   onChange: (choice: BrandChoice) => void;
+  createdOn?: "approve" | "save";
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -17,6 +19,12 @@ export function BrandPicker({
   const { matches, canCreate } = brandMatches(brands, query);
   const selected =
     value?.name ?? brands.find((b) => b.id === value?.id)?.name ?? "";
+  const isNew =
+    !!value?.name &&
+    !brands.some(
+      (b) =>
+        b.name.toLocaleLowerCase() === value.name.trim().toLocaleLowerCase(),
+    );
   return (
     <div
       className="picker"
@@ -46,10 +54,9 @@ export function BrandPicker({
             const exact = matches.find(
               (b) => b.name.toLowerCase() === query.trim().toLowerCase(),
             );
-            if (exact) {
-              onChange({ id: exact.id });
-              setOpen(false);
-            }
+            if (exact) onChange({ id: exact.id });
+            else if (canCreate) onChange({ name: query.trim() });
+            if (exact || canCreate) setOpen(false);
           }
         }}
       />
@@ -82,7 +89,11 @@ export function BrandPicker({
           )}
         </div>
       )}
-      {value?.name && <small>New brand will be created when saved.</small>}
+      {isNew && (
+        <span className="chip new-brand">
+          New brand - will be created on {createdOn}
+        </span>
+      )}
     </div>
   );
 }

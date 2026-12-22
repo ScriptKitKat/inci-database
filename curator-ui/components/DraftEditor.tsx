@@ -2,21 +2,114 @@
 import { useState } from "react";
 import { callRpc } from "@/app/actions";
 import type { Draft, ProposalItem, Snapshot } from "@/lib/shared/types";
+import {
+  blankProposalItem,
+  describeProposalItem,
+  draftItemPayload,
+  isProposalKind,
+  optionLabel,
+  optionValue,
+  proposalFields,
+  proposalKindLabels,
+  proposalKinds,
+  type ProposalField,
+  type ProposalKind,
+} from "@/lib/shared/catalog";
+import { IngredientPicker } from "./IngredientPicker";
 import { RpcForm, useMutation } from "./mutations";
-const enums: Record<string, string[]> = {
-  rating: ["wowza", "goodie", "neutral", "ew_ew", "unrated"],
-  type: ["benefit", "concern", "allergen", "skin_type"],
-  warning_kind: ["time_of_day", "body_area", "interaction", "sun"],
-  scope: ["am", "pm", "eye_area", "lips", "broken_skin"],
-  severity: ["info", "caution", "avoid"],
-  status: ["allowed", "restricted", "prohibited", "not_listed"],
-};
+
+function FieldInput({
+  field,
+  value,
+  onChange,
+  data,
+  ingredientId,
+}: {
+  field: ProposalField;
+  value: string;
+  onChange: (value: string) => void;
+  data: Snapshot;
+  ingredientId: string;
+}) {
+  const label = `${field.label}${field.required ? "" : " (optional)"}`;
+  if (field.input === "ingredient")
+    return (
+      <div>
+        <label>{label}</label>
+        <IngredientPicker
+          data={data}
+          value={value || null}
+          onChange={(id) => onChange(id ?? "")}
+          exclude={ingredientId}
+          eligible={(i) => !!i.verified_at}
+          label="Search verified ingredients…"
+        />
+      </div>
+    );
+  return (
+    <label>
+      {label}
+      {field.input === "select" || field.input === "function" ? (
+        <select
+          aria-label={field.label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {field.input === "function" ? (
+            <>
+              <option value="">Choose a function…</option>
+              {data.functions.map((f) => (
+                <option key={f.id} value={f.code}>
+                  {f.label}
+                </option>
+              ))}
+            </>
+          ) : (
+            field.options?.map((o) => (
+              <option key={optionValue(o)} value={optionValue(o)}>
+                {optionLabel(o)}
+              </option>
+            ))
+          )}
+        </select>
+      ) : field.input === "textarea" ? (
+        <textarea
+          aria-label={field.label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <input
+          aria-label={field.label}
+          type={field.input}
+          min={field.input === "number" ? 0 : undefined}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </label>
+  );
+}
 export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
-  const [items, setItems] = useState(draft.proposal);
+  const [entries, setEntries] = useState(() =>
+    draft.proposal.map((item, key) => ({ key, item })),
+  );
+  const [nextKey, setNextKey] = useState(draft.proposal.length);
+  const [newKind, setNewKind] = useState<ProposalKind>("profile");
   const mutation = useMutation();
-  const edit = (index: number, key: string, value: string) =>
-    setItems(
-      items.map((item, i) => (i === index ? { ...item, [key]: value } : item)),
+  const payloads = entries.map((entry) =>
+    draftItemPayload(entry.item, data, draft.ingredient_id),
+  );
+  const accepted = payloads.filter(
+    (p): p is ProposalItem => typeof p !== "string",
+  );
+  const edit = (key: number, field: string, value: string) =>
+    setEntries(
+      entries.map((entry) =>
+        entry.key === key
+          ? { key, item: { ...entry.item, [field]: value } }
+          : entry,
+      ),
     );
   return (
     <section className="panel">
@@ -25,75 +118,97 @@ export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
         · Pending draft
       </h3>
       <p className="muted">
-        Edit or remove proposed items. Publishing applies only these accepted
-        items.
+        Add, edit, or remove proposed items. Publishing applies only these
+        accepted items. Source URLs are optional.
       </p>
-      {items.map((item, index) => (
-        <div className="draft-item" key={index}>
-          <div className="row">
-            <span className="chip">{item.kind}</span>
-            <button
-              onClick={() => setItems(items.filter((_, i) => i !== index))}
-            >
-              Remove item
-            </button>
-          </div>
-          <div className="grid">
-            {Object.entries(item)
-              .filter(([key]) => key !== "kind")
-              .map(([key, value]) => (
-                <label key={key}>
-                  {key.replaceAll("_", " ")}
-                  {key === "code" && item.kind === "function" ? (
-                    <select
-                      value={String(value ?? "")}
-                      onChange={(e) => {
-                        const row = data.functions.find(
-                          (f) => f.code === e.target.value,
-                        );
-                        setItems(
-                          items.map((it, i) =>
-                            i === index && row
-                              ? { ...it, code: row.code, label: row.label }
-                              : it,
-                          ),
-                        );
-                      }}
-                    >
-                      {data.functions.map((f) => (
-                        <option key={f.id} value={f.code}>
-                          {f.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : enums[key] ? (
-                    <select
-                      value={String(value ?? "")}
-                      onChange={(e) => edit(index, key, e.target.value)}
-                    >
-                      {enums[key].map((v) => (
-                        <option key={v}>{v}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <textarea
-                      value={value ?? ""}
-                      onChange={(e) => edit(index, key, e.target.value)}
-                    />
-                  )}
+      {entries.map((entry, index) => {
+        const { item } = entry;
+        const problem = payloads[index];
+        return (
+          <div className="draft-item" key={entry.key}>
+            <div className="row">
+              <span className="chip">{describeProposalItem(item, data)}</span>
+              <button
+                onClick={() =>
+                  setEntries(entries.filter((e) => e.key !== entry.key))
+                }
+              >
+                Remove item
+              </button>
+            </div>
+            {isProposalKind(item.kind) ? (
+              <div className="grid">
+                {proposalFields[item.kind].map((field) => (
+                  <FieldInput
+                    key={field.key}
+                    field={field}
+                    value={String(item[field.key] ?? "")}
+                    onChange={(value) => edit(entry.key, field.key, value)}
+                    data={data}
+                    ingredientId={draft.ingredient_id}
+                  />
+                ))}
+                <label>
+                  Source URL (optional)
+                  <input
+                    aria-label="Source URL"
+                    type="url"
+                    value={String(item.source_url ?? "")}
+                    onChange={(e) =>
+                      edit(entry.key, "source_url", e.target.value)
+                    }
+                  />
                 </label>
-              ))}
+              </div>
+            ) : (
+              <pre>{JSON.stringify(item, null, 2)}</pre>
+            )}
+            {typeof problem === "string" && (
+              <small className="error" role="alert">
+                {problem}
+              </small>
+            )}
           </div>
-        </div>
-      ))}
+        );
+      })}
+      <div className="row">
+        <label>
+          New item category
+          <select
+            value={newKind}
+            onChange={(e) => setNewKind(e.target.value as ProposalKind)}
+          >
+            {proposalKinds.map((kind) => (
+              <option key={kind} value={kind}>
+                {proposalKindLabels[kind]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          onClick={() => {
+            setEntries([
+              ...entries,
+              { key: nextKey, item: blankProposalItem(newKind) },
+            ]);
+            setNextKey(nextKey + 1);
+          }}
+        >
+          + Add item
+        </button>
+      </div>
       <button
         className="primary"
-        disabled={mutation.pending || !items.length}
+        disabled={
+          mutation.pending ||
+          !entries.length ||
+          accepted.length !== entries.length
+        }
         onClick={() =>
           mutation.run(() =>
             callRpc("publish_ingredient_draft", {
               p_id: draft.id,
-              p_items: items as ProposalItem[],
+              p_items: accepted,
             }),
           )
         }

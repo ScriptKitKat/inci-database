@@ -9,6 +9,8 @@ export type Ingredient = {
   id: string;
   inci_name: string;
   cosing_ref_no: string | null;
+  cas_no: string | null;
+  ec_no: string | null;
   verified_at: string | null;
   verified_by: string | null;
   merged_into_id: string | null;
@@ -19,7 +21,7 @@ export type Profile = {
   ingredient_id: string;
   rating: string;
   summary: string;
-  source_id: string;
+  source_id: string | null;
 };
 export type Formula = {
   id: string;
@@ -67,11 +69,12 @@ export type Audit = {
   actor: string | null;
   reason: string | null;
   created_at: string;
+  payload: { reverted_audit_id?: string };
 };
-export type ProposalItem = Record<string, string | number | null> & {
-  kind: string;
-  source_url: string;
-};
+export type ProposalItem = { kind: string; source_url?: string } & Record<
+  string,
+  string | number | undefined
+>;
 export type Draft = {
   id: string;
   ingredient_id: string;
@@ -93,16 +96,16 @@ export type Note = {
   kind: string;
   body: string;
   sort_order: number;
-  source_id: string;
+  source_id: string | null;
 };
 export type Warning = {
   id: string;
   ingredient_id: string;
   kind: string;
-  scope: string;
+  scope: string | null;
   severity: string;
   message: string;
-  source_id: string;
+  source_id: string | null;
 };
 export type Regulation = {
   id: string;
@@ -113,7 +116,15 @@ export type Regulation = {
   max_concentration: string | null;
   conditions: string | null;
   checked_at: string;
-  source_id: string;
+  source_id: string | null;
+};
+export type Interaction = {
+  id: string;
+  ingredient_a_id: string;
+  ingredient_b_id: string;
+  kind: string;
+  message: string;
+  source_id: string | null;
 };
 export type Snapshot = {
   brands: Brand[];
@@ -134,6 +145,7 @@ export type Snapshot = {
   ingredient_notes: Note[];
   ingredient_warnings: Warning[];
   ingredient_regulations: Regulation[];
+  ingredient_interactions: Interaction[];
   ingredient_sources: {
     ingredient_id: string;
     source_id: string;
@@ -142,7 +154,7 @@ export type Snapshot = {
   ingredient_functions: {
     ingredient_id: string;
     function_id: string;
-    source_id: string;
+    source_id: string | null;
   }[];
   ingredient_tags: {
     ingredient_id: string;
@@ -189,6 +201,8 @@ export const rpcNames = [
   "delete_ingredient_warning",
   "upsert_ingredient_regulation",
   "delete_ingredient_regulation",
+  "upsert_ingredient_interaction",
+  "delete_ingredient_interaction",
   "add_ingredient_source",
   "remove_ingredient_source",
   "upsert_tag",
@@ -196,10 +210,13 @@ export const rpcNames = [
   "upsert_function",
   "rename_function",
   "retry_submission_job",
+  "add_submission_token",
+  "delete_submission_token",
   "approve_submission",
   "decide_submission",
   "publish_ingredient_draft",
   "discard_ingredient_draft",
+  "undo_audit_log_entry",
 ] as const;
 export type RpcName = (typeof rpcNames)[number];
 export type Result = { data?: unknown; error?: string; message?: string };

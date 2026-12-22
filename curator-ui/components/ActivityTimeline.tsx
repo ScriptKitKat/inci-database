@@ -1,5 +1,48 @@
+"use client";
 import Link from "next/link";
-import type { Snapshot } from "@/lib/shared/types";
+import type { Audit, Snapshot } from "@/lib/shared/types";
+import {
+  auditIngredientId,
+  auditTouches,
+  auditUndoState,
+} from "@/lib/shared/workspace";
+import { RpcButton } from "./mutations";
+
+function target(row: Audit, data: Snapshot) {
+  const ingredientId = auditIngredientId(row, data.ingredient_drafts);
+  if (ingredientId)
+    return {
+      path: "ingredients",
+      id: ingredientId,
+      name: data.ingredients.find((i) => i.id === ingredientId)?.inci_name,
+    };
+  const paths: Record<string, string> = {
+    product: "products",
+    brand: "brands",
+    submission: "submissions",
+  };
+  return {
+    path: paths[row.entity_type],
+    id: row.entity_id,
+    name:
+      data.products.find((p) => p.id === row.entity_id)?.name ??
+      data.brands.find((b) => b.id === row.entity_id)?.name ??
+      data.submissions.find((s) => s.id === row.entity_id)?.product_name,
+  };
+}
+function UndoControl({ row, data }: { row: Audit; data: Snapshot }) {
+  const state = auditUndoState(row, data.audit_log);
+  if (state === "reversible")
+    return (
+      <RpcButton name="undo_audit_log_entry" params={{ p_audit_id: row.id }}>
+        Undo
+      </RpcButton>
+    );
+  if (state === "undone") return <span className="chip">Undone</span>;
+  if (state === "not_reversible")
+    return <span className="chip muted">Not auto-reversible</span>;
+  return null;
+}
 export function ActivityTimeline({
   data,
   entityId,
@@ -11,43 +54,30 @@ export function ActivityTimeline({
 }) {
   const rows = data.audit_log.filter(
     (a) =>
-      (!entityId ||
-        a.entity_id === entityId ||
-        (a.entity_type === "ingredient_draft" &&
-          data.ingredient_drafts.some(
-            (d) => d.id === a.entity_id && d.ingredient_id === entityId,
-          ))) &&
+      (!entityId || auditTouches(a, entityId, data.ingredient_drafts)) &&
       (!entityType || a.entity_type === entityType),
   );
   return (
     <ul className="timeline">
       {rows.length === 0 && <li className="muted">No activity yet.</li>}
       {rows.map((row) => {
-        const record =
-          data.ingredients.find((i) => i.id === row.entity_id)?.inci_name ??
-          data.products.find((p) => p.id === row.entity_id)?.name ??
-          data.brands.find((b) => b.id === row.entity_id)?.name ??
-          data.submissions.find((s) => s.id === row.entity_id)?.product_name ??
-          row.entity_id;
-        const path = (
-          {
-            ingredient: "ingredients",
-            product: "products",
-            brand: "brands",
-            submission: "submissions",
-          } as Record<string, string>
-        )[row.entity_type];
+        const record = target(row, data);
         return (
           <li key={row.id}>
-            <small>
-              {new Date(row.created_at).toLocaleString()} · {row.entity_type}
-            </small>
+            <div className="row">
+              <small>
+                {new Date(row.created_at).toLocaleString()} · {row.entity_type}
+              </small>
+              <UndoControl row={row} data={data} />
+            </div>
             <div>
               <strong>{row.action.replaceAll("_", " ")}</strong> ·{" "}
-              {path ? (
-                <Link href={`/${path}?id=${row.entity_id}`}>{record}</Link>
+              {record.path ? (
+                <Link href={`/${record.path}?id=${record.id}`}>
+                  {record.name ?? record.id}
+                </Link>
               ) : (
-                record
+                (record.name ?? row.entity_id)
               )}
             </div>
             <small>Actor: {row.actor ?? "worker"}</small>

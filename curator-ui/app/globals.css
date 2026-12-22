@@ -395,4 +395,58 @@ textarea:focus-visible {
   }
 }
 
-.feedback { display: block; margin: 10px 0; }
+.feedback {
+  display: block;
+  margin: 10px 0;
+}
+.new-brand {
+  margin-top: 6px;
+  background: #f4edda;
+  border-color: #d9c793;
+}
+.alert {
+  border: 1px solid #e3b9b2;
+  border-left: 3px solid #9b342f;
+  background: #fbf1ef;
+  padding: 12px 16px;
+  margin: 16px 0;
+  border-radius: 4px;
+}
+.alert summary {
+  color: #9b342f;
+}
+.alert ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.alert li {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid #ecd3ce;
+}
+.section-title {
+  margin: 40px 0 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.record {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+legend,
+h4 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--muted);
+  margin: 0 0 8px;
+  padding: 0;
+}

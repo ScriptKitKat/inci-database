@@ -18,15 +18,11 @@ export function ActivityWorkspace({ data }: { data: Snapshot }) {
             onChange={(e) => setType(e.target.value)}
           >
             <option value="">All</option>
-            {[
-              "submission",
-              "ingredient",
-              "product",
-              "brand",
-              "ingredient_draft",
-            ].map((t) => (
-              <option key={t}>{t}</option>
-            ))}
+            {[...new Set(data.audit_log.map((a) => a.entity_type))]
+              .sort()
+              .map((t) => (
+                <option key={t}>{t}</option>
+              ))}
           </select>
         </label>
       </div>

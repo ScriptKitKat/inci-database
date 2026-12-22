@@ -1,13 +1,12 @@
 "use client";
 import { useState } from "react";
-import { callRpc } from "@/app/actions";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import {
   IngredientDrawer,
   IngredientReferences,
   MergeIngredient,
+  VerifyIngredient,
 } from "@/components/IngredientDrawer";
-import { useMutation } from "@/components/mutations";
 function VerifyCard({
   ingredient,
   data,
@@ -17,7 +16,6 @@ function VerifyCard({
   data: Snapshot;
   open: () => void;
 }) {
-  const mutation = useMutation();
   return (
     <section className="panel">
       <div className="toolbar">
@@ -25,45 +23,7 @@ function VerifyCard({
         <button onClick={open}>AI Draft / Verify →</button>
       </div>
       <IngredientReferences ingredient={ingredient} data={data} />
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const native = e.nativeEvent as SubmitEvent;
-          const runDraft =
-            (native.submitter as HTMLButtonElement)?.value === "draft";
-          const form = new FormData(e.currentTarget);
-          mutation.run(
-            () =>
-              callRpc("verify_ingredient", {
-                p_id: ingredient.id,
-                p_source_url: form.get("source"),
-                p_cosing_ref_no: form.get("ref") || null,
-              }),
-            () => {
-              if (runDraft) open();
-            },
-          );
-        }}
-      >
-        <div className="grid">
-          <label>
-            Existence source URL
-            <input name="source" type="url" required />
-          </label>
-          <label>
-            CosIng reference
-            <input name="ref" defaultValue={ingredient.cosing_ref_no ?? ""} />
-          </label>
-        </div>
-        <div className="row">
-          <button disabled={mutation.pending}>Verify</button>
-          <button className="primary" value="draft" disabled={mutation.pending}>
-            Verify + Run AI Draft →
-          </button>
-        </div>
-        {mutation.feedback}
-      </form>
+      <VerifyIngredient ingredient={ingredient} onDraft={open} />
       <MergeIngredient ingredient={ingredient} data={data} />
     </section>
   );

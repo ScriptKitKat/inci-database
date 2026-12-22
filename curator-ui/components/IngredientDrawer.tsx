@@ -3,45 +3,95 @@ import Link from "next/link";
 import { useState } from "react";
 import { callRpc, runDrafts } from "@/app/actions";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
+import { syncCosingSource, type CosingSource } from "@/lib/shared/workspace";
 import { IngredientPicker } from "./IngredientPicker";
-import { RpcForm, useMutation } from "./mutations";
+import { useMutation } from "./mutations";
 import { DraftEditor } from "./DraftEditor";
+import { IngredientSections } from "./IngredientSections";
 
 export function VerifyIngredient({
   ingredient,
-  onVerified,
+  onDraft,
 }: {
   ingredient: Ingredient;
-  onVerified?: () => void;
+  onDraft?: () => void;
 }) {
+  const [source, setSource] = useState<CosingSource>(() =>
+    syncCosingSource(
+      { url: "", ref: "" },
+      { ref: ingredient.cosing_ref_no ?? "" },
+    ),
+  );
+  const [draftAfter, setDraftAfter] = useState(false);
+  const mutation = useMutation();
+  if (ingredient.verified_at)
+    return (
+      <section className="panel">
+        <h3>Verified ingredient</h3>
+        <p>Verified {new Date(ingredient.verified_at).toLocaleDateString()}</p>
+      </section>
+    );
   return (
     <section className="panel">
-      <h3>
-        {ingredient.verified_at ? "Verified ingredient" : "Verify existence"}
-      </h3>
-      {ingredient.verified_at ? (
-        <p>Verified {new Date(ingredient.verified_at).toLocaleDateString()}</p>
-      ) : (
-        <RpcForm
-          name="verify_ingredient"
-          params={{ p_id: ingredient.id }}
-          fields={[
-            {
-              name: "p_source_url",
-              label: "Existence source URL",
-              type: "url",
-              required: true,
+      <h3>Verify existence</h3>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          mutation.run(
+            () =>
+              callRpc("verify_ingredient", {
+                p_id: ingredient.id,
+                p_source_url: source.url.trim(),
+                p_cosing_ref_no: source.ref.trim() || null,
+              }),
+            () => {
+              if (draftAfter) onDraft?.();
             },
-            {
-              name: "p_cosing_ref_no",
-              label: "CosIng reference",
-              value: ingredient.cosing_ref_no,
-            },
-          ]}
-          label="Verify"
-          onSaved={onVerified}
-        />
-      )}
+          );
+        }}
+      >
+        <div className="grid">
+          <label>
+            Existence source URL
+            <input
+              type="url"
+              required
+              value={source.url}
+              onChange={(e) =>
+                setSource(syncCosingSource(source, { url: e.target.value }))
+              }
+            />
+          </label>
+          <label>
+            CosIng reference
+            <input
+              value={source.ref}
+              onChange={(e) =>
+                setSource(syncCosingSource(source, { ref: e.target.value }))
+              }
+            />
+          </label>
+        </div>
+        <div className="row">
+          <button
+            disabled={mutation.pending}
+            onClick={() => setDraftAfter(false)}
+          >
+            Verify
+          </button>
+          {onDraft && (
+            <button
+              className="primary"
+              disabled={mutation.pending}
+              onClick={() => setDraftAfter(true)}
+            >
+              Verify + Run AI Draft →
+            </button>
+          )}
+        </div>
+        {mutation.feedback}
+      </form>
     </section>
   );
 }
@@ -240,6 +290,7 @@ export function IngredientDrawer({
               .map((d) => (
                 <DraftEditor key={d.id} draft={d} data={data} />
               ))}
+            <IngredientSections ingredient={ingredient} data={data} />
             <MergeIngredient ingredient={ingredient} data={data} />
           </>
         )}

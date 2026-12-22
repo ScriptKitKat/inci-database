@@ -1,12 +1,13 @@
 "use client";
 import { useId, useState } from "react";
-import type { Snapshot } from "@/lib/shared/types";
+import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import { searchIngredients } from "@/lib/shared/workspace";
 export function IngredientPicker({
   data,
   value,
   onChange,
   exclude,
+  eligible,
   label = "Link to ingredient…",
   disabled = false,
 }: {
@@ -14,6 +15,7 @@ export function IngredientPicker({
   value: string | null;
   onChange: (id: string | null) => void;
   exclude?: string;
+  eligible?: (ingredient: Ingredient) => boolean;
   label?: string;
   disabled?: boolean;
 }) {
@@ -26,7 +28,9 @@ export function IngredientPicker({
     data.ingredient_aliases,
     query,
     exclude,
-  ).slice(0, 50);
+  )
+    .filter((i) => !eligible || eligible(i))
+    .slice(0, 50);
   const selected = data.ingredients.find((i) => i.id === value);
   return (
     <div

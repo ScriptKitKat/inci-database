@@ -36,6 +36,8 @@ export function IngredientsWorkspace({
           fields={[
             { name: "p_inci_name", label: "INCI name", required: true },
             { name: "p_cosing_ref_no", label: "CosIng reference" },
+            { name: "p_cas_no", label: "CAS number" },
+            { name: "p_ec_no", label: "EC number" },
           ]}
           label="Create ingredient"
         />

@@ -21,6 +21,7 @@ const tables: (keyof Snapshot)[] = [
   "ingredient_notes",
   "ingredient_warnings",
   "ingredient_regulations",
+  "ingredient_interactions",
   "ingredient_sources",
   "ingredient_functions",
   "ingredient_tags",
