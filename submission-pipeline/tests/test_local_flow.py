@@ -124,7 +124,7 @@ def test_local_submission_verification_and_review(local_clients, monkeypatch):
         assert ingredient["inci_name"] == "GLYCERIN"
         assert ingredient["verified_at"] is not None
         assert ingredient["verified_by"] is None
-        proposal = [{"kind": "summary", "summary": "Humectant", "source_url": f"https://ec.europa.eu/growth/tools-databases/cosing/details/{ingredient['cosing_ref_no']}"}]
+        proposal = [{"kind": "profile", "rating": "unrated", "summary": "Humectant", "source_url": f"https://ec.europa.eu/growth/tools-databases/cosing/details/{ingredient['cosing_ref_no']}"}]
         monkeypatch.setattr(llm, "propose_details", lambda *args: proposal)
         assert drafts.run()["drafted"] == 1
         draft = service.table("ingredient_drafts").select("*").eq("ingredient_id", ingredient_id).single().execute().data
