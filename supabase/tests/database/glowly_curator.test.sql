@@ -35,8 +35,8 @@ SELECT is((SELECT count(*) FROM ingredient_tags WHERE tag_id=(SELECT id FROM wor
 SELECT is((SELECT count(*) FROM ingredient_functions WHERE function_id=(SELECT id FROM workspace_ids WHERE key='function')),1::bigint,'function rename retains assignment');
 INSERT INTO workspace_ids VALUES ('note',upsert_ingredient_note(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'quick_fact','Fact',0,'https://example.test/note'));
 SELECT upsert_ingredient_note((SELECT id FROM workspace_ids WHERE key='note'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'usage_tip','Tip',1,'https://example.test/note');
-INSERT INTO workspace_ids VALUES ('warning',upsert_ingredient_warning(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'sun','am','info','Message','https://example.test/warning'));
-SELECT upsert_ingredient_warning((SELECT id FROM workspace_ids WHERE key='warning'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'sun','pm','caution','Edited','https://example.test/warning');
+INSERT INTO workspace_ids VALUES ('warning',upsert_ingredient_warning(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'sun_sensitivity','am','info','Message','https://example.test/warning'));
+SELECT upsert_ingredient_warning((SELECT id FROM workspace_ids WHERE key='warning'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'sun_sensitivity','pm','caution','Edited','https://example.test/warning');
 INSERT INTO workspace_ids VALUES ('regulation',upsert_ingredient_regulation(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'EU','restricted','III','1%','Conditions','https://example.test/regulation','2026-12-21'));
 SELECT upsert_ingredient_regulation((SELECT id FROM workspace_ids WHERE key='regulation'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'EU','allowed',NULL,NULL,NULL,'https://example.test/regulation','2026-12-21');
 INSERT INTO workspace_ids VALUES ('source',add_ingredient_source((SELECT id FROM workspace_ids WHERE key='ingredient'),'https://example.test/extra','Extra','function'));
@@ -69,6 +69,73 @@ SELECT throws_ok($$SELECT retry_submission_job('32000000-0000-0000-0000-00000000
 SELECT ok(EXISTS (SELECT 1 FROM audit_log WHERE actor=auth.uid() AND action=expected.action), 'audit: ' || expected.action)
 FROM unnest(ARRAY['create','update','create_manual','edit_formula','add_alias','remove_alias','upsert_profile','delete_profile','unverify','set_functions','set_tags','upsert_note','delete_note','upsert_warning','delete_warning','upsert_regulation','delete_regulation','add_source','remove_source','upsert','rename','retry_job','approve']) expected(action);
 SELECT ok(to_regprocedure('approve_submission(uuid,jsonb,uuid,uuid,text)') IS NULL,'old approval signature removed');
+SELECT verify_ingredient((SELECT id FROM workspace_ids WHERE key='ingredient'),'https://example.test/existence');
+SELECT update_ingredient((SELECT id FROM workspace_ids WHERE key='ingredient'), 'Workspace Aqua', '1', ' 7732-18-5 ', ' 231-791-2 ');
+SELECT is((SELECT cas_no FROM ingredients WHERE id=(SELECT id FROM workspace_ids WHERE key='ingredient')), '7732-18-5', 'CAS is trimmed');
+SELECT is((SELECT ec_no FROM ingredients WHERE id=(SELECT id FROM workspace_ids WHERE key='ingredient')), '231-791-2', 'EC is trimmed');
+SELECT upsert_ingredient_profile((SELECT id FROM workspace_ids WHERE key='ingredient'),'neutral','Source optional');
+SELECT ok((SELECT source_id IS NULL FROM ingredient_profiles WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='ingredient')),'profile source optional');
+SELECT set_ingredient_functions((SELECT id FROM workspace_ids WHERE key='ingredient'),ARRAY[(SELECT id FROM workspace_ids WHERE key='function')]);
+SELECT ok((SELECT source_id IS NULL FROM ingredient_functions WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='ingredient')),'function source optional');
+SELECT upsert_tag('origin','Plant');
+SELECT upsert_tag('flag','May clog pores for some people');
+INSERT INTO workspace_ids VALUES ('optional_note',upsert_ingredient_note(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'how_it_works','Binds water',0));
+INSERT INTO workspace_ids VALUES ('optional_warning',upsert_ingredient_warning(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'irritation','','caution','Can irritate at high strength'));
+SELECT ok((SELECT scope IS NULL AND source_id IS NULL FROM ingredient_warnings WHERE id=(SELECT id FROM workspace_ids WHERE key='optional_warning')),'warning scope and source optional');
+INSERT INTO workspace_ids VALUES ('optional_regulation',upsert_ingredient_regulation(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'EU','not_listed',NULL,NULL,NULL));
+SELECT ok((SELECT source_id IS NULL FROM ingredient_regulations WHERE id=(SELECT id FROM workspace_ids WHERE key='optional_regulation')),'regulation source optional');
+INSERT INTO workspace_ids VALUES ('other',create_ingredient('Pairing Other')),('merged',create_ingredient('Pairing Merged')),('third',create_ingredient('Pairing Third'));
+SELECT verify_ingredient((SELECT id FROM workspace_ids WHERE key='other'),'https://example.test/other');
+INSERT INTO workspace_ids VALUES ('pair',upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='other'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'caution','Conditionally useful'));
+SELECT ok((SELECT ingredient_a_id < ingredient_b_id AND source_id IS NULL FROM ingredient_interactions WHERE id=(SELECT id FROM workspace_ids WHERE key='pair')),'pair canonical and optional source');
+SELECT is(upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='ingredient'),(SELECT id FROM workspace_ids WHERE key='other'),'works_well','Useful together'),(SELECT id FROM workspace_ids WHERE key='pair'),'reverse pair updates same row');
+SELECT throws_ok($$SELECT upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='ingredient'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'avoid','Self')$$,'P0001','distinct ingredients required','self pairing rejected');
+SELECT upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='merged'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'avoid','Self after merge');
+SELECT upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='merged'),(SELECT id FROM workspace_ids WHERE key='other'),'avoid','Duplicate after merge');
+SELECT upsert_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='merged'),(SELECT id FROM workspace_ids WHERE key='third'),'caution','Repoint');
+SELECT merge_ingredient((SELECT id FROM workspace_ids WHERE key='merged'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'Canonicalize');
+SELECT is((SELECT count(*) FROM ingredient_interactions WHERE (SELECT id FROM workspace_ids WHERE key='merged') IN (ingredient_a_id,ingredient_b_id)),0::bigint,'merge removes all source references');
+SELECT is((SELECT count(*) FROM ingredient_interactions WHERE (SELECT id FROM workspace_ids WHERE key='ingredient') IN (ingredient_a_id,ingredient_b_id)),2::bigint,'merge removes self and duplicate and retains other pairing');
+SELECT delete_ingredient_interaction((SELECT id FROM workspace_ids WHERE key='pair'));
+SELECT ok(NOT EXISTS(SELECT 1 FROM ingredient_interactions WHERE id=(SELECT id FROM workspace_ids WHERE key='pair')),'pair delete');
+INSERT INTO submissions(id,brand_name,product_name,raw_ingredient_text,fingerprint,status) VALUES ('32000000-0000-0000-0000-000000000004','Tokens','Gaps','Water','workspace-gaps','ready');
+SELECT is(add_submission_token('32000000-0000-0000-0000-000000000004','Water',(SELECT id FROM workspace_ids WHERE key='ingredient')),0,'first token position');
+SELECT is(add_submission_token('32000000-0000-0000-0000-000000000004','Discard'),1,'second token position');
+SELECT delete_submission_token('32000000-0000-0000-0000-000000000004',0);
+SELECT is(add_submission_token('32000000-0000-0000-0000-000000000004','Water',(SELECT id FROM workspace_ids WHERE key='ingredient')),2,'append preserves gap');
+SELECT approve_submission('32000000-0000-0000-0000-000000000004',jsonb_build_array(jsonb_build_object('position',1,'resolution','junk'),jsonb_build_object('position',2,'resolution','matched','ingredient_id',(SELECT id FROM workspace_ids WHERE key='ingredient'))));
+SELECT ok((SELECT status='approved' FROM submissions WHERE fingerprint='workspace-gaps'),'approve accepts token gaps');
+INSERT INTO workspace_ids VALUES ('draft',create_ingredient_draft((SELECT id FROM workspace_ids WHERE key='ingredient'),jsonb_build_array(
+ jsonb_build_object('kind','identity','cas_no','Updated CAS','ec_no','Updated EC'),
+ jsonb_build_object('kind','alias','alias','Draft alias'),
+ jsonb_build_object('kind','profile','rating','goodie','summary','Draft profile'),
+ jsonb_build_object('kind','function','code','workspace_humectant','label','Water binding'),
+ jsonb_build_object('kind','tag','type','origin','label','Synthetic'),
+ jsonb_build_object('kind','tag','type','flag','label','Conditional flag'),
+ jsonb_build_object('kind','note','note_kind','usage_tip','body','Use as tolerated'),
+ jsonb_build_object('kind','warning','warning_kind','sun_sensitivity','severity','info','message','Use sun protection when appropriate'),
+ jsonb_build_object('kind','regulation','authority','EU','status','not_listed','checked_at','2026-12-21'),
+ jsonb_build_object('kind','interaction','other_ingredient_id',(SELECT id FROM workspace_ids WHERE key='other'),'interaction_kind','works_well','message','May work well together')
+)));
+SELECT publish_ingredient_draft((SELECT id FROM workspace_ids WHERE key='draft'));
+SELECT is((SELECT cas_no FROM ingredients WHERE id=(SELECT id FROM workspace_ids WHERE key='ingredient')),'Updated CAS','draft identity published');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_aliases WHERE alias='Draft alias'),'draft alias published');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_profiles WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='ingredient') AND summary='Draft profile' AND source_id IS NULL),'draft profile without source');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_notes WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='ingredient') AND body='Use as tolerated' AND source_id IS NULL),'draft note without source');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_warnings WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='ingredient') AND kind='sun_sensitivity' AND scope IS NULL),'draft warning without scope');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_interactions WHERE kind='works_well' AND message='May work well together'),'draft interaction published');
+INSERT INTO workspace_ids VALUES ('undo_note',upsert_ingredient_note(NULL,(SELECT id FROM workspace_ids WHERE key='ingredient'),'quick_fact','Undo insert',0));
+INSERT INTO workspace_ids SELECT 'insert_audit',id FROM audit_log WHERE entity_id=(SELECT id FROM workspace_ids WHERE key='undo_note') AND action='upsert_note';
+SELECT undo_audit_log_entry((SELECT id FROM workspace_ids WHERE key='insert_audit'));
+SELECT ok(NOT EXISTS(SELECT 1 FROM ingredient_notes WHERE id=(SELECT id FROM workspace_ids WHERE key='undo_note')),'undo insert deletes row');
+SELECT throws_ok($$SELECT undo_audit_log_entry((SELECT id FROM workspace_ids WHERE key='insert_audit'))$$,'P0001','audit entry already undone','double undo blocked');
+SELECT upsert_ingredient_note((SELECT id FROM workspace_ids WHERE key='optional_note'),(SELECT id FROM workspace_ids WHERE key='ingredient'),'quick_fact','Changed',0);
+SELECT undo_audit_log_entry((SELECT id FROM audit_log WHERE entity_id=(SELECT id FROM workspace_ids WHERE key='optional_note') AND action='upsert_note' AND "before" IS NOT NULL));
+SELECT is((SELECT body FROM ingredient_notes WHERE id=(SELECT id FROM workspace_ids WHERE key='optional_note')),'Binds water','undo update restores before');
+SELECT delete_ingredient_note((SELECT id FROM workspace_ids WHERE key='optional_note'));
+SELECT undo_audit_log_entry((SELECT id FROM audit_log WHERE entity_id=(SELECT id FROM workspace_ids WHERE key='optional_note') AND action='delete_note'));
+SELECT is((SELECT body FROM ingredient_notes WHERE id=(SELECT id FROM workspace_ids WHERE key='optional_note')),'Binds water','undo delete restores row');
+SELECT throws_ok($$SELECT undo_audit_log_entry((SELECT id FROM audit_log WHERE action='publish_draft' LIMIT 1))$$,'P0001','action publish_draft is not auto-reversible','multi-table undo blocked');
 SELECT set_config('request.jwt.claims','{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","app_metadata":{}}',true);
 SELECT throws_ok($$SELECT create_brand(NULL::text, NULL::text)$$,'42501','curator authentication required','create_brand rejects non-curators');
 SELECT throws_ok($$SELECT update_brand(NULL::uuid, NULL::text, NULL::text)$$,'42501','curator authentication required','update_brand rejects non-curators');
