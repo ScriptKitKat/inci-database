@@ -4,7 +4,7 @@ import { useState } from "react";
 import { runDrafts, suggestVocabulary, callRpc } from "@/app/actions";
 import type { Snapshot } from "@/lib/shared/types";
 import { instantAllowed } from "@/lib/shared/workspace";
-import { tagTypes } from "@/lib/shared/catalog";
+import { describeProposalItem, tagTypes } from "@/lib/shared/catalog";
 import { DraftEditor } from "@/components/DraftEditor";
 import { RpcForm, useMutation } from "@/components/mutations";
 function Vocabularies({ data }: { data: Snapshot }) {
@@ -173,12 +173,35 @@ function Vocabularies({ data }: { data: Snapshot }) {
     </>
   );
 }
-export function DraftsWorkspace({ data }: { data: Snapshot }) {
+export function DraftsWorkspace({
+  data,
+  id,
+}: {
+  data: Snapshot;
+  id?: string;
+}) {
   const [tab, setTab] = useState("drafts");
   const [selected, setSelected] = useState<string[]>([]);
   const [limit, setLimit] = useState(25);
   const mutation = useMutation();
-  const pending = data.ingredient_drafts.filter((d) => d.status === "pending");
+  const pending = data.ingredient_drafts
+    .filter((d) => d.status === "pending")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const selectedDraft = pending.find((draft) => draft.id === id);
+  if (selectedDraft)
+    return (
+      <>
+        <p>
+          <Link href="/ai-drafts">← Back to AI Drafts</Link>
+        </p>
+        <span className="eyebrow">HUMAN JUDGMENT, AI ASSISTANCE</span>
+        <h1>
+          {data.ingredients.find((i) => i.id === selectedDraft.ingredient_id)
+            ?.inci_name ?? "Draft"}
+        </h1>
+        <DraftEditor draft={selectedDraft} data={data} />
+      </>
+    );
   const rated = new Set(
     data.ingredient_profiles
       .filter((p) => p.rating !== "unrated")
@@ -217,10 +240,47 @@ export function DraftsWorkspace({ data }: { data: Snapshot }) {
         <Vocabularies data={data} />
       ) : (
         <>
-          {pending.map((d) => (
-            <DraftEditor key={d.id} draft={d} data={data} />
-          ))}
-          {!pending.length && (
+          {pending.length ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Ingredient</th>
+                  <th>Proposal</th>
+                  <th>Created</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pending.map((draft) => {
+                  const name =
+                    data.ingredients.find((i) => i.id === draft.ingredient_id)
+                      ?.inci_name ?? "Unknown ingredient";
+                  const preview = draft.proposal
+                    .slice(0, 3)
+                    .map((item) => describeProposalItem(item, data))
+                    .join(" · ");
+                  return (
+                    <tr key={draft.id}>
+                      <td>
+                        <Link href={"/ai-drafts?id=" + draft.id}>{name}</Link>
+                      </td>
+                      <td>
+                        {draft.proposal.length} item
+                        {draft.proposal.length === 1 ? "" : "s"}
+                        {preview ? " · " + preview : ""}
+                      </td>
+                      <td>{new Date(draft.created_at).toLocaleString()}</td>
+                      <td>
+                        <Link href={"/ai-drafts?id=" + draft.id}>
+                          Review →
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
             <p className="empty">No drafts waiting for review.</p>
           )}
           <section className="panel">

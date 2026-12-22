@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import {
@@ -28,11 +29,52 @@ function VerifyCard({
     </section>
   );
 }
-export function VerifyWorkspace({ data }: { data: Snapshot }) {
-  const [drawer, setDrawer] = useState<string | null>(null);
-  const rows = data.ingredients.filter(
-    (i) => !i.verified_at && !i.merged_into_id,
+function productCount(data: Snapshot, ingredientId: string) {
+  const formulas = new Set(
+    data.product_ingredients
+      .filter((pi) => pi.ingredient_id === ingredientId)
+      .map((pi) => pi.formula_id),
   );
+  return new Set(
+    data.product_formulas
+      .filter((f) => formulas.has(f.id))
+      .map((f) => f.product_id),
+  ).size;
+}
+export function VerifyWorkspace({
+  data,
+  id,
+}: {
+  data: Snapshot;
+  id?: string;
+}) {
+  const [drawer, setDrawer] = useState<string | null>(null);
+  const rows = data.ingredients
+    .filter((i) => !i.verified_at && !i.merged_into_id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const selected = rows.find((i) => i.id === id);
+  if (selected)
+    return (
+      <>
+        <p>
+          <Link href="/to-verify">← Back to To Verify</Link>
+        </p>
+        <span className="eyebrow">EVIDENCE BEFORE ENRICHMENT</span>
+        <h1>{selected.inci_name}</h1>
+        <VerifyCard
+          ingredient={selected}
+          data={data}
+          open={() => setDrawer(selected.id)}
+        />
+        {drawer && (
+          <IngredientDrawer
+            id={drawer}
+            data={data}
+            onClose={() => setDrawer(null)}
+          />
+        )}
+      </>
+    );
   return (
     <>
       <span className="eyebrow">EVIDENCE BEFORE ENRICHMENT</span>
@@ -42,23 +84,39 @@ export function VerifyWorkspace({ data }: { data: Snapshot }) {
       <p className="lede">
         Confirm that each ingredient exists before writing its story.
       </p>
-      {rows.map((i) => (
-        <VerifyCard
-          key={i.id}
-          ingredient={i}
-          data={data}
-          open={() => setDrawer(i.id)}
-        />
-      ))}
-      {!rows.length && (
+      {rows.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>Ingredient</th>
+              <th>CosIng</th>
+              <th>Products</th>
+              <th>Created</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((i) => (
+              <tr key={i.id}>
+                <td>
+                  <Link href={"/to-verify?id=" + i.id}>{i.inci_name}</Link>
+                </td>
+                <td>
+                  {i.cosing_ref_no
+                    ? "Ref " + i.cosing_ref_no
+                    : "No CosIng reference"}
+                </td>
+                <td>{productCount(data, i.id)}</td>
+                <td>{new Date(i.created_at).toLocaleString()}</td>
+                <td>
+                  <Link href={"/to-verify?id=" + i.id}>Verify →</Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
         <p className="empty">Every active ingredient has been verified.</p>
-      )}
-      {drawer && (
-        <IngredientDrawer
-          id={drawer}
-          data={data}
-          onClose={() => setDrawer(null)}
-        />
       )}
     </>
   );

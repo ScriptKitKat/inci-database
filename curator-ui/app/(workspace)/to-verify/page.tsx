@@ -5,6 +5,6 @@ export default async function Page({
 }: {
   searchParams: Promise<{ id?: string }>;
 }) {
-  const [data] = await Promise.all([loadWorkspace(), searchParams]);
-  return <VerifyWorkspace data={data} />;
+  const [data, params] = await Promise.all([loadWorkspace(), searchParams]);
+  return <VerifyWorkspace data={data} id={params.id} />;
 }
