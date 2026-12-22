@@ -218,6 +218,9 @@ export const rpcNames = [
   "publish_ingredient_draft",
   "discard_ingredient_draft",
   "undo_audit_log_entry",
+  "delete_product",
+  "delete_ingredient",
+  "delete_brand",
 ] as const;
 export type RpcName = (typeof rpcNames)[number];
 export type Result = { data?: unknown; error?: string; message?: string };

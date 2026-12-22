@@ -11,6 +11,7 @@ import {
 } from "./IngredientDrawer";
 import { IngredientSections } from "./IngredientSections";
 import { ActivityTimeline } from "./ActivityTimeline";
+import { DeleteRecord } from "./DeleteRecord";
 
 function Sources({
   ingredient,
@@ -105,6 +106,13 @@ export function IngredientEditor({
         </>
       )}
       <IngredientReferences ingredient={ingredient} data={data} />
+      <DeleteRecord
+        name="delete_ingredient"
+        id={ingredient.id}
+        label={ingredient.inci_name}
+        listHref="/ingredients"
+        note="This permanently deletes the ingredient and its details. It is refused while the ingredient is used in a product formula or is a merge target; use Merge into instead."
+      />
       <section className="panel">
         <h2>Activity</h2>
         <ActivityTimeline data={data} entityId={ingredient.id} />

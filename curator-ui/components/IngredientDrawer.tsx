@@ -13,6 +13,7 @@ import {
   type DraftSection,
 } from "@/lib/shared/catalog";
 import { IngredientSections } from "./IngredientSections";
+import { DeleteRecord } from "./DeleteRecord";
 
 export function VerifyIngredient({
   ingredient,
@@ -315,6 +316,13 @@ export function IngredientDrawer({
               ))}
             <IngredientSections ingredient={ingredient} data={data} />
             <MergeIngredient ingredient={ingredient} data={data} />
+            <DeleteRecord
+              name="delete_ingredient"
+              id={ingredient.id}
+              label={ingredient.inci_name}
+              listHref="/ingredients"
+              note="This permanently deletes the ingredient and its details. It is refused while the ingredient is used in a product formula or is a merge target; use Merge into instead."
+            />
           </>
         )}
       </section>

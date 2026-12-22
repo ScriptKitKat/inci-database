@@ -12,6 +12,7 @@ import type {
 } from "@/lib/shared/types";
 import { formulaPayload } from "@/lib/shared/workspace";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
+import { DeleteRecord } from "@/components/DeleteRecord";
 import { BrandPicker } from "@/components/BrandPicker";
 import { FormulaEditor } from "@/components/FormulaEditor";
 import { useMutation } from "@/components/mutations";
@@ -190,6 +191,13 @@ function ProductDetail({
       {formula && (
         <FormulaView key={formula.id} formula={formula} data={data} />
       )}
+      <DeleteRecord
+        name="delete_product"
+        id={product.id}
+        label={product.name}
+        listHref="/products"
+        note="This permanently deletes the product, its formula versions, and its photos. Linked submissions are kept and unlinked."
+      />
       <h2>Activity</h2>
       <ActivityTimeline data={data} entityId={product.id} />
     </>

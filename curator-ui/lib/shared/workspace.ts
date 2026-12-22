@@ -196,6 +196,11 @@ export type UndoState = "reversible" | "undone" | "not_reversible";
 export function auditUndoState(row: Audit, log: Audit[]): UndoState | null {
   if (row.action === "undo") return null;
   if (
+    row.action === "delete" &&
+    ["product", "ingredient", "brand"].includes(row.entity_type)
+  )
+    return "not_reversible";
+  if (
     log.some(
       (a) => a.action === "undo" && a.payload?.reverted_audit_id === row.id,
     )

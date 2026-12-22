@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Snapshot } from "@/lib/shared/types";
 import { RpcForm } from "@/components/mutations";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
+import { DeleteRecord } from "@/components/DeleteRecord";
 export function BrandsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
   const [query, setQuery] = useState("");
   const brand = data.brands.find((b) => b.id === id);
@@ -41,6 +42,13 @@ export function BrandsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
               <Link href={`/products?id=${p.id}`}>{p.name}</Link>
             </p>
           ))}
+        <DeleteRecord
+          name="delete_brand"
+          id={brand.id}
+          label={brand.name}
+          listHref="/brands"
+          note="A brand can only be deleted after all of its products are deleted or moved."
+        />
         <h2>Activity</h2>
         <ActivityTimeline data={data} entityId={brand.id} />
       </>

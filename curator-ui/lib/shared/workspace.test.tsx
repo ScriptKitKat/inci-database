@@ -595,3 +595,22 @@ it("missing draft sections lists the catalog sections an ingredient has no recor
     "pairings",
   ]);
 });
+
+it("top-level product, ingredient, and brand deletes are not auto-reversible", () => {
+  const base = {
+    id: "audit",
+    entity_id: "record",
+    action: "delete",
+    before: { id: "record" },
+    after: null,
+    actor: null,
+    reason: "cleanup",
+    created_at: "2026-01-01",
+    payload: {},
+  };
+  for (const entity_type of ["product", "ingredient", "brand"])
+    expect(auditUndoState({ ...base, entity_type }, [])).toBe("not_reversible");
+  expect(
+    auditUndoState({ ...base, entity_type: "ingredient_interaction" }, []),
+  ).toBe("reversible");
+});
