@@ -110,6 +110,12 @@ def draft_candidates(ingredient_ids: list[str]) -> list[dict[str, Any]]:
     return [dict(by_id[key], ingredient_id=key) for key in ingredient_ids if key in by_id]
 
 
+def verified_ingredients(limit: int = 500) -> list[dict[str, Any]]:
+    return client().table("ingredients").select("id,inci_name").not_.is_(
+        "verified_at", "null"
+    ).is_("merged_into_id", "null").order("inci_name").limit(limit).execute().data or []
+
+
 def vocabulary() -> dict[str, list[dict[str, Any]]]:
     return {
         "tags": client().table("tags").select("type,label").execute().data or [],

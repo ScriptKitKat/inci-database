@@ -19,12 +19,16 @@ def test_drafts_are_only_proposed(monkeypatch):
     monkeypatch.setattr(db, "ingredient_queue", lambda verified, limit=None: [ingredient] if verified else [])
     monkeypatch.setattr(db, "ingredient_sources", lambda ingredient_id: [])
     monkeypatch.setattr(db, "vocabulary", lambda: {"tags": [], "functions": []})
-    proposal = [{"kind": "summary", "summary": "Humectant", "source_url": "https://example.test"}]
-    monkeypatch.setattr(llm, "propose_details", lambda *args: proposal)
+    verified = [{"id": "two", "inci_name": "Niacinamide"}]
+    monkeypatch.setattr(db, "verified_ingredients", lambda: verified)
+    proposal = [{"kind": "profile", "rating": "goodie", "summary": "Humectant"}]
+    received = []
+    monkeypatch.setattr(llm, "propose_details", lambda *args: received.append(args) or proposal)
     drafted = []
     monkeypatch.setattr(db, "create_draft", lambda *args: drafted.append(args) or "draft")
     assert drafts.run() == {"drafted": 1, "skipped": 0, "failed": 0}
     assert drafted == [("one", proposal)]
+    assert received == [(ingredient, [], {"tags": [], "functions": []}, verified)]
 
 
 def test_purge_deletes_storage_before_rows(monkeypatch):

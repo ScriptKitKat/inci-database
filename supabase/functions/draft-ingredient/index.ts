@@ -30,12 +30,19 @@ Deno.serve(curatorHandler(async (body, { client }) => {
         !item || !["tag", "function"].includes(item.kind) ||
         typeof item.label !== "string" || !item.label.trim() ||
         (item.kind === "tag"
-          ? !["benefit", "concern", "allergen", "skin_type"].includes(item.type)
+          ? !["benefit", "concern", "allergen", "skin_type", "origin", "flag"]
+            .includes(item.type)
           : typeof item.code !== "string" || !item.code.trim())
       )
     ) throw new Error("Invalid vocabulary suggestions");
     return { suggestions };
   }
+  const verified = await client.from("ingredients").select("id,inci_name").not(
+    "verified_at",
+    "is",
+    null,
+  ).is("merged_into_id", null).order("inci_name").limit(500);
+  if (verified.error) throw new Error("Verified ingredients unavailable");
   const results = await Promise.all(ids.map(async (id) => {
     try {
       const ingredient = await client.from("ingredients").select("*").eq(
@@ -58,12 +65,13 @@ Deno.serve(curatorHandler(async (body, { client }) => {
             ingredient: ingredient.data,
             sources: sources.data,
             vocabulary,
+            verified_ingredients: verified.data.filter((row) => row.id !== id),
           }),
       );
       if (value === null) {
         return { ingredient_id: id, error: "No grounded proposal available" };
       }
-      const proposal = validateProposal(value, vocabulary);
+      const proposal = validateProposal(value, vocabulary, id, verified.data);
       const created = await client.rpc("create_ingredient_draft", {
         p_ingredient_id: id,
         p_proposal: proposal,

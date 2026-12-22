@@ -1,7 +1,4 @@
-import {
-  createClient,
-  type SupabaseClient,
-} from "npm:@supabase/supabase-js@2.52.0";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 export class RequestError extends Error {
   constructor(public status: number, message: string) {
@@ -91,7 +88,21 @@ export function ingredientIds(value: unknown, maximum: number): string[] {
   return [...new Set(value)];
 }
 
-export function batchInput(body: Record<string, unknown>) {
+export type BatchInput =
+  | { mode: "pipeline" }
+  | { mode: "drafts"; ids?: string[]; limit?: number };
+
+export function batchInput(body: Record<string, unknown>): BatchInput {
+  const mode = body.mode ?? "drafts";
+  if (mode !== "drafts" && mode !== "pipeline") {
+    throw new RequestError(400, "mode must be pipeline or drafts");
+  }
+  if (mode === "pipeline") {
+    if (body.ingredient_ids !== undefined || body.draft_limit !== undefined) {
+      throw new RequestError(400, "Draft options require drafts mode");
+    }
+    return { mode };
+  }
   const ids = body.ingredient_ids === undefined
     ? undefined
     : ingredientIds(body.ingredient_ids, Number.MAX_SAFE_INTEGER);
@@ -103,5 +114,5 @@ export function batchInput(body: Record<string, unknown>) {
   ) {
     throw new RequestError(400, "draft_limit must be an integer from 1 to 100");
   }
-  return { ids, limit };
+  return { mode, ids, limit };
 }

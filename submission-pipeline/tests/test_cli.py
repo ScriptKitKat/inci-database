@@ -54,8 +54,9 @@ def test_limit_reaches_queue_and_only_selected_ids_are_drafted(monkeypatch):
     monkeypatch.setattr(db, "ingredient_queue", lambda verified, limit: requests.append(limit) or selected)
     monkeypatch.setattr(db, "draft_candidates", lambda ids: selected)
     monkeypatch.setattr(db, "vocabulary", lambda: {"tags": [], "functions": []})
+    monkeypatch.setattr(db, "verified_ingredients", lambda: [])
     monkeypatch.setattr(db, "ingredient_sources", lambda ingredient_id: [])
-    monkeypatch.setattr(llm, "propose_details", lambda *args: [{"kind": "summary"}])
+    monkeypatch.setattr(llm, "propose_details", lambda *args: [{"kind": "alias", "alias": "Glycerol"}])
     created = []
     monkeypatch.setattr(db, "create_draft", lambda ingredient_id, proposal: created.append(ingredient_id) or "draft")
     assert drafts.run(limit=1)["drafted"] == 1

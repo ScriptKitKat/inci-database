@@ -15,10 +15,13 @@ def run(ingredient_ids: list[str] | None = None, limit: int | None = None) -> di
     if ingredient_ids is not None:
         counters["skipped"] = len(ingredient_ids) - len(candidates)
     vocabulary = db.vocabulary()
+    verified = db.verified_ingredients()
     for ingredient in candidates:
         try:
             ingredient_id = ingredient["ingredient_id"]
-            proposal = llm.propose_details(ingredient, db.ingredient_sources(ingredient_id), vocabulary)
+            proposal = llm.propose_details(
+                ingredient, db.ingredient_sources(ingredient_id), vocabulary, verified,
+            )
             if proposal and db.create_draft(ingredient_id, proposal):
                 counters["drafted"] += 1
             else:

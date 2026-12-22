@@ -6,7 +6,7 @@ import {
 } from "../_shared/curator.ts";
 
 Deno.serve(curatorHandler(async (body) => {
-  const { ids, limit } = batchInput(body);
+  const batch = batchInput(body);
   const repo = secret("GITHUB_REPO");
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     throw new RequestError(503, "Invalid repository configuration");
@@ -32,11 +32,13 @@ Deno.serve(curatorHandler(async (body) => {
       headers,
       body: JSON.stringify({
         ref: default_branch,
-        inputs: {
-          mode: "drafts",
-          ingredient_ids: ids?.join(",") ?? "",
-          draft_limit: limit === undefined ? "" : String(limit),
-        },
+        inputs: batch.mode === "pipeline"
+          ? { mode: "pipeline", ingredient_ids: "", draft_limit: "" }
+          : {
+            mode: "drafts",
+            ingredient_ids: batch.ids?.join(",") ?? "",
+            draft_limit: batch.limit === undefined ? "" : String(batch.limit),
+          },
       }),
     },
   );
