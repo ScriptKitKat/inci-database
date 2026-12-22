@@ -16,7 +16,7 @@ SELECT lives_ok($$INSERT INTO ingredient_notes(ingredient_id,kind,body,sort_orde
 SELECT throws_ok($$INSERT INTO ingredient_regulations(ingredient_id,authority,status,source_id,checked_at) VALUES ('30000000-0000-0000-0000-000000000001',' ','allowed','30000000-0000-0000-0000-000000000002',current_date)$$,'23514',NULL,'blank regulator rejected');
 SELECT lives_ok($$INSERT INTO ingredient_regulations(ingredient_id,authority,status,source_id,checked_at) VALUES ('30000000-0000-0000-0000-000000000001','Future regulator','not_listed','30000000-0000-0000-0000-000000000002',current_date)$$,'open regulator names');
 SELECT throws_ok($$UPDATE ingredient_regulations SET status='bad'$$,'23514',NULL,'fixed regulation statuses');
-INSERT INTO ingredient_warnings(ingredient_id,kind,scope,severity,message,source_id) VALUES ('30000000-0000-0000-0000-000000000001','sun','am','caution','Message','30000000-0000-0000-0000-000000000002');
+INSERT INTO ingredient_warnings(ingredient_id,kind,scope,severity,message,source_id) VALUES ('30000000-0000-0000-0000-000000000001','sun_sensitivity','am','caution','Message','30000000-0000-0000-0000-000000000002');
 SELECT throws_ok($$UPDATE ingredient_warnings SET kind='bad'$$,'23514',NULL,'fixed warning kinds');
 SELECT throws_ok($$UPDATE ingredient_warnings SET scope='bad'$$,'23514',NULL,'fixed warning scopes');
 SELECT throws_ok($$UPDATE ingredient_warnings SET severity='bad'$$,'23514',NULL,'fixed warning severity');
