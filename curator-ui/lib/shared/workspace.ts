@@ -80,6 +80,29 @@ export function failedSubmissions(data: Snapshot) {
       return job ? [{ submission, job }] : [];
     });
 }
+
+export function processingSubmissions(data: Snapshot) {
+  return data.submissions
+    .filter((s) => s.status === "pending")
+    .flatMap((submission) => {
+      const job = data.submission_jobs.find(
+        (j) => j.submission_id === submission.id,
+      ) ?? {
+        submission_id: submission.id,
+        attempts: 0,
+        last_error: null,
+        locked_at: null,
+      };
+      if (job.last_error !== null || job.attempts >= 3) return [];
+      return [
+        {
+          submission,
+          job,
+          status: job.locked_at ? ("running" as const) : ("queued" as const),
+        },
+      ];
+    });
+}
 export type TokenEdit = { resolution: string; ingredient_id: string | null };
 export function reviewTokens(
   tokens: Token[],

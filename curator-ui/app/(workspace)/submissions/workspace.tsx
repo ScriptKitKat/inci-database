@@ -2,6 +2,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import type {
   BrandChoice,
   Job,
@@ -11,6 +12,7 @@ import type {
 import {
   brandPayload,
   failedSubmissions,
+  processingSubmissions,
   historyStatuses,
   reviewTokens,
   submissionRows,
@@ -529,6 +531,36 @@ function FailedJobs({
     </details>
   );
 }
+
+function ProcessingJobs({ data }: { data: Snapshot }) {
+  const router = useRouter();
+  const processing = processingSubmissions(data);
+  if (!processing.length) return null;
+  return (
+    <details className="alert" open>
+      <summary>
+        {processing.length} job{processing.length === 1 ? "" : "s"} queued or
+        running
+      </summary>
+      <ul>
+        {processing.map(({ submission, job, status }) => (
+          <li key={submission.id}>
+            <div className="row">
+              <Link href={"/submissions?id=" + submission.id}>
+                {submission.brand_name} · {submission.product_name}
+              </Link>
+              <span className="chip">{status}</span>
+              <small>
+                {job.attempts} attempt{job.attempts === 1 ? "" : "s"}
+              </small>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button onClick={() => router.refresh()}>Refresh</button>
+    </details>
+  );
+}
 function SubmissionTable({ rows }: { rows: Submission[] }) {
   if (!rows.length) return <p className="empty">You’re all caught up here.</p>;
   return (
@@ -616,6 +648,7 @@ export function SubmissionsWorkspace({
       {view === "review" ? (
         <>
           <FailedJobs data={data} mutation={worker} />
+          <ProcessingJobs data={data} />
           <SubmissionTable rows={ready} />
         </>
       ) : (

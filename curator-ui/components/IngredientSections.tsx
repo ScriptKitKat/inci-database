@@ -321,13 +321,80 @@ function ProfileEditor({ ingredient, data }: Props) {
     </>
   );
 }
-function Notes({ ingredient, data, kinds }: Props & { kinds: string[] }) {
+
+function QuickFacts({ ingredient, data }: Props) {
+  const rows = data.ingredient_notes
+    .filter(
+      (r) => r.ingredient_id === ingredient.id && r.kind === "quick_fact",
+    )
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const fields = (row?: Note): Field[] => [
+    {
+      name: "p_body",
+      label: "Quick fact",
+      type: "textarea",
+      value: row?.body,
+      required: true,
+    },
+    {
+      name: "p_sort_order",
+      label: "Sort order",
+      type: "number",
+      value: row?.sort_order ?? rows.length,
+      required: true,
+    },
+    sourceField(data, row?.source_id),
+  ];
+  const base = { p_ingredient_id: ingredient.id, p_kind: "quick_fact" };
+  return (
+    <>
+      {rows.length ? (
+        <ul className="quick-facts">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <details>
+                <summary>{row.body}</summary>
+                <RpcForm
+                  name="upsert_ingredient_note"
+                  params={{ ...base, p_id: row.id }}
+                  fields={fields(row)}
+                />
+                <RpcButton
+                  name="delete_ingredient_note"
+                  params={{ p_id: row.id }}
+                >
+                  Delete quick fact
+                </RpcButton>
+              </details>
+              <SourceLink data={data} id={row.source_id} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No quick facts yet.</p>
+      )}
+      <AddRecord
+        summary="+ Add quick fact"
+        name="upsert_ingredient_note"
+        params={{ ...base, p_id: null }}
+        fields={fields()}
+      />
+    </>
+  );
+}
+function Notes({
+  ingredient,
+  data,
+  kinds,
+  includeUnknown = false,
+}: Props & { kinds: string[]; includeUnknown?: boolean }) {
   const rows = data.ingredient_notes
     .filter(
       (r) =>
         r.ingredient_id === ingredient.id &&
+        r.kind !== "quick_fact" &&
         (kinds.includes(r.kind) ||
-          (kinds.length > 1 && !noteKinds.includes(r.kind))),
+          (includeUnknown && !noteKinds.includes(r.kind))),
     )
     .sort((a, b) => a.sort_order - b.sort_order);
   const fields = (row?: Note): Field[] => [
@@ -642,6 +709,15 @@ export function IngredientSections({ ingredient, data }: Props) {
   const props = { ingredient, data };
   return (
     <>
+      <section className="panel">
+        <h2>Quick Facts & Summary</h2>
+        <Block title="Profile & Summary">
+          <ProfileEditor {...props} />
+        </Block>
+        <Block title="Quick Facts">
+          <QuickFacts {...props} />
+        </Block>
+      </section>
       <Category number={1} title="Identity">
         <IdentityForm ingredient={ingredient} />
         <Block title="Aliases">
@@ -657,9 +733,6 @@ export function IngredientSections({ ingredient, data }: Props) {
         </Block>
         <Block title="Benefits">
           <TagGroup {...props} types={["benefit"]} />
-        </Block>
-        <Block title="Profile & rating">
-          <ProfileEditor {...props} />
         </Block>
         <Block title="How it works">
           <Notes {...props} kinds={["how_it_works"]} />
@@ -682,7 +755,8 @@ export function IngredientSections({ ingredient, data }: Props) {
       <Category number={6} title="Using it">
         <Notes
           {...props}
-          kinds={["usage_tip", "typical_concentration", "quick_fact"]}
+          kinds={["usage_tip", "typical_concentration"]}
+          includeUnknown
         />
       </Category>
       <Category number={7} title="Ingredient pairings">

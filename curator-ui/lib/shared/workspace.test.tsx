@@ -9,6 +9,7 @@ import {
   brandPayload,
   cosingRefFromUrl,
   failedSubmissions,
+  processingSubmissions,
   formulaPayload,
   ingredientRows,
   instantAllowed,
@@ -21,6 +22,7 @@ import {
 import {
   blankProposalItem,
   describeProposalItem,
+  orderDraftEntries,
   draftItemPayload,
   proposalKinds,
 } from "./catalog";
@@ -490,5 +492,53 @@ it("maps brand choices and formula edits to mutually exclusive RPC payloads", ()
     ]),
   ).toEqual([
     { position: 0, raw_text: "Water", ingredient_id: null, is_optional: true },
+  ]);
+});
+
+it("pending jobs without an error are processing, queued until locked and running while locked", () => {
+  const data = fixture();
+  data.submissions = ["pending", "pending", "pending", "pending", "ready"].map(
+    (status, i) => ({
+      id: String(i),
+      status,
+      brand_name: "Brand",
+      product_name: "Product",
+      created_at: "2026-01-01",
+      product_id: null,
+      reject_reason: null,
+    }),
+  );
+  data.submission_jobs = [
+    { submission_id: "0", attempts: 0, last_error: null, locked_at: null },
+    {
+      submission_id: "1",
+      attempts: 1,
+      last_error: null,
+      locked_at: "2026-01-01T00:00:00Z",
+    },
+    { submission_id: "2", attempts: 1, last_error: "error", locked_at: null },
+    { submission_id: "3", attempts: 3, last_error: null, locked_at: null },
+  ];
+  expect(
+    processingSubmissions(data).map(({ submission, status, job }) => [
+      submission.id,
+      status,
+      job.attempts,
+    ]),
+  ).toEqual([
+    ["0", "queued", 0],
+    ["1", "running", 1],
+  ]);
+});
+it("draft overview puts profile and quick facts ahead of other proposal items", () => {
+  const entries = [
+    { key: 0, item: { kind: "function", code: "humectant" } },
+    { key: 1, item: { kind: "note", note_kind: "usage_tip", body: "Tip" } },
+    { key: 2, item: { kind: "note", note_kind: "quick_fact", body: "Fact" } },
+    { key: 3, item: { kind: "profile", rating: "goodie", summary: "Summary" } },
+    { key: 4, item: { kind: "alias", alias: "Alias" } },
+  ];
+  expect(orderDraftEntries(entries).map((entry) => entry.key)).toEqual([
+    3, 2, 0, 1, 4,
   ]);
 });

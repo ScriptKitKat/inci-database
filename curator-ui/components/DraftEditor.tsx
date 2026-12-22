@@ -7,7 +7,9 @@ import {
   describeProposalItem,
   draftItemPayload,
   isProposalKind,
+  isQuickFactItem,
   optionLabel,
+  orderDraftEntries,
   optionValue,
   proposalFields,
   proposalKindLabels,
@@ -121,13 +123,21 @@ export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
         Add, edit, or remove proposed items. Publishing applies only these
         accepted items. Source URLs are optional.
       </p>
-      {entries.map((entry, index) => {
+      {orderDraftEntries(
+        entries.map((entry, index) => ({ ...entry, index })),
+      ).map((entry) => {
+        const index = entry.index;
         const { item } = entry;
         const problem = payloads[index];
         return (
           <div className="draft-item" key={entry.key}>
             <div className="row">
-              <span className="chip">{describeProposalItem(item, data)}</span>
+              <span className="chip">
+                {item.kind === "profile" || isQuickFactItem(item)
+                  ? "Overview · "
+                  : ""}
+                {describeProposalItem(item, data)}
+              </span>
               <button
                 onClick={() =>
                   setEntries(entries.filter((e) => e.key !== entry.key))
@@ -195,6 +205,20 @@ export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
           }}
         >
           + Add item
+        </button>
+        <button
+          onClick={() => {
+            setEntries([
+              ...entries,
+              {
+                key: nextKey,
+                item: { ...blankProposalItem("note"), note_kind: "quick_fact" },
+              },
+            ]);
+            setNextKey(nextKey + 1);
+          }}
+        >
+          + Add quick fact
         </button>
       </div>
       <button

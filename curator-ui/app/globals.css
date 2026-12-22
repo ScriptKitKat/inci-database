@@ -450,3 +450,11 @@ h4 {
   margin: 0 0 8px;
   padding: 0;
 }
+
+.quick-facts {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.quick-facts li {
+  margin: 0.35rem 0;
+}

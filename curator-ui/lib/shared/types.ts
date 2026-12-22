@@ -58,6 +58,7 @@ export type Job = {
   submission_id: string;
   attempts: number;
   last_error: string | null;
+  locked_at: string | null;
 };
 export type Audit = {
   id: string;

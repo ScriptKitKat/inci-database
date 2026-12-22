@@ -280,3 +280,24 @@ export function describeProposalItem(item: ProposalItem, data: Snapshot) {
   }[item.kind];
   return detail ? `${label} · ${detail}` : label;
 }
+
+export function isQuickFactItem(item: ProposalItem) {
+  return item.kind === "note" && item.note_kind === "quick_fact";
+}
+export function draftOverviewRank(item: ProposalItem) {
+  if (item.kind === "profile") return 0;
+  if (isQuickFactItem(item)) return 1;
+  return 2;
+}
+export function orderDraftEntries<T extends { item: ProposalItem }>(
+  entries: T[],
+) {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort(
+      (a, b) =>
+        draftOverviewRank(a.entry.item) - draftOverviewRank(b.entry.item) ||
+        a.index - b.index,
+    )
+    .map(({ entry }) => entry);
+}
