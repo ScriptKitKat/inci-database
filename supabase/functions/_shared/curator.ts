@@ -90,7 +90,7 @@ export function ingredientIds(value: unknown, maximum: number): string[] {
 
 export type BatchInput =
   | { mode: "pipeline" }
-  | { mode: "drafts"; ids?: string[]; limit?: number };
+  | { mode: "drafts"; ids?: string[]; limit?: number; sections?: DraftSection[] };
 
 export function batchInput(body: Record<string, unknown>): BatchInput {
   const mode = body.mode ?? "drafts";
@@ -98,7 +98,10 @@ export function batchInput(body: Record<string, unknown>): BatchInput {
     throw new RequestError(400, "mode must be pipeline or drafts");
   }
   if (mode === "pipeline") {
-    if (body.ingredient_ids !== undefined || body.draft_limit !== undefined) {
+    if (
+      body.ingredient_ids !== undefined || body.draft_limit !== undefined ||
+      body.sections !== undefined
+    ) {
       throw new RequestError(400, "Draft options require drafts mode");
     }
     return { mode };
@@ -114,5 +117,37 @@ export function batchInput(body: Record<string, unknown>): BatchInput {
   ) {
     throw new RequestError(400, "draft_limit must be an integer from 1 to 100");
   }
-  return { mode, ids, limit };
+  return { mode, ids, limit, sections: draftSections(body.sections) };
+}
+
+export const draftSectionKeys = [
+  "summary",
+  "quick_facts",
+  "notes",
+  "functions",
+  "tags",
+  "warnings",
+  "regulations",
+  "pairings",
+] as const;
+export type DraftSection = typeof draftSectionKeys[number];
+
+export function draftSections(value: unknown): DraftSection[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new RequestError(400, "sections must be a non-empty array");
+  }
+  const sections: DraftSection[] = [];
+  for (const item of value) {
+    if (
+      typeof item !== "string" ||
+      !(draftSectionKeys as readonly string[]).includes(item)
+    ) {
+      throw new RequestError(400, "unknown draft section");
+    }
+    if (!sections.includes(item as DraftSection)) {
+      sections.push(item as DraftSection);
+    }
+  }
+  return sections;
 }

@@ -7,6 +7,11 @@ import { syncCosingSource, type CosingSource } from "@/lib/shared/workspace";
 import { IngredientPicker } from "./IngredientPicker";
 import { useMutation } from "./mutations";
 import { DraftEditor } from "./DraftEditor";
+import { DraftSectionPicker } from "./DraftSectionPicker";
+import {
+  draftSections,
+  type DraftSection,
+} from "@/lib/shared/catalog";
 import { IngredientSections } from "./IngredientSections";
 
 export function VerifyIngredient({
@@ -219,6 +224,7 @@ export function IngredientDrawer({
 }) {
   const ingredient = data.ingredients.find((i) => i.id === id);
   const mutation = useMutation();
+  const [sections, setSections] = useState<DraftSection[]>([...draftSections]);
   if (!ingredient) return null;
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -277,9 +283,26 @@ export function IngredientDrawer({
             <section className="panel">
               <h3>On-demand AI draft</h3>
               <p>Drafts remain pending until you publish them.</p>
+              <details>
+                <summary>Choose sections to draft</summary>
+                <DraftSectionPicker
+                  value={sections}
+                  onChange={setSections}
+                  data={data}
+                  ingredientId={id}
+                />
+              </details>
               <button
-                disabled={!ingredient.verified_at || mutation.pending}
-                onClick={() => mutation.run(() => runDrafts([id], false))}
+                disabled={
+                  !ingredient.verified_at ||
+                  mutation.pending ||
+                  sections.length === 0
+                }
+                onClick={() =>
+                  mutation.run(() =>
+                    runDrafts([id], false, undefined, sections),
+                  )
+                }
               >
                 {mutation.pending ? "Drafting…" : "Run Instant AI Draft"}
               </button>

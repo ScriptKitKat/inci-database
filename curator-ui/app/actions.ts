@@ -54,13 +54,17 @@ export async function runDrafts(
   ids: string[],
   background: boolean,
   limit?: number,
+  sections?: string[],
 ): Promise<Result> {
   const { client } = await requireCurator();
   if (!background && !instantAllowed(ids))
     return { error: "Select 1–5 ingredients for instant drafts" };
-  const body = ids.length
-    ? { ingredient_ids: ids }
-    : { draft_limit: limit ?? 25 };
+  if (sections && sections.length === 0)
+    return { error: "Choose at least one draft section" };
+  const body = {
+    ...(ids.length ? { ingredient_ids: ids } : { draft_limit: limit ?? 25 }),
+    ...(sections ? { sections } : {}),
+  };
   const { data, error } = await client.functions.invoke(
     background ? "dispatch-draft-batch" : "draft-ingredient",
     { body },

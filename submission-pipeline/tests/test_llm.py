@@ -107,3 +107,17 @@ def test_proposal_rejects_invented_vocabulary(monkeypatch):
     monkeypatch.setattr(llm, "message_json", lambda *args, **kwargs: [{"kind": "function", "code": "invented", "label": "Invented"}])
     with pytest.raises(ValueError, match="controlled vocabulary"):
         llm.propose_details({"ingredient_id": TARGET, "inci_name": "Water"}, [], VOCABULARY, VERIFIED)
+
+
+def test_section_filter_keeps_only_requested_draft_sections():
+    items = [
+        {"kind": "profile", "rating": "goodie", "summary": "Summary"},
+        {"kind": "note", "note_kind": "quick_fact", "body": "Fact"},
+        {"kind": "note", "note_kind": "usage_tip", "body": "Tip"},
+        {"kind": "alias", "alias": "Alias"},
+    ]
+    proposal = llm.validate_proposal(
+        items, VOCABULARY, TARGET, VERIFIED, ["summary", "quick_facts"]
+    )
+    assert [item["kind"] for item in proposal] == ["profile", "note"]
+    assert proposal[1]["note_kind"] == "quick_fact"

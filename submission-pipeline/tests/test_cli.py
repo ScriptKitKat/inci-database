@@ -45,7 +45,7 @@ def test_explicit_ids_are_forwarded_exactly(monkeypatch):
     monkeypatch.setattr(drafts, "run", lambda **kwargs: received.append(kwargs) or {"failed": 0})
     result = CliRunner().invoke(cli.app, ["run", "--mode", "drafts", "--ingredient-ids", ",".join(ids)])
     assert result.exit_code == 0, result.output
-    assert received == [{"ingredient_ids": ids, "limit": None}]
+    assert received == [{"ingredient_ids": ids, "limit": None, "sections": None}]
 
 
 def test_limit_reaches_queue_and_only_selected_ids_are_drafted(monkeypatch):

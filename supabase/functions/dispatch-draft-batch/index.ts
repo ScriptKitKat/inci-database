@@ -33,11 +33,17 @@ Deno.serve(curatorHandler(async (body) => {
       body: JSON.stringify({
         ref: default_branch,
         inputs: batch.mode === "pipeline"
-          ? { mode: "pipeline", ingredient_ids: "", draft_limit: "" }
+          ? {
+            mode: "pipeline",
+            ingredient_ids: "",
+            draft_limit: "",
+            draft_sections: "",
+          }
           : {
             mode: "drafts",
             ingredient_ids: batch.ids?.join(",") ?? "",
             draft_limit: batch.limit === undefined ? "" : String(batch.limit),
+            draft_sections: batch.sections?.join(",") ?? "",
           },
       }),
     },

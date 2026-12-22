@@ -13,6 +13,9 @@ on:
       draft_limit:
         type: string
         required: false
+      draft_sections:
+        type: string
+        required: false
   schedule:
     - cron: "04 * * * *"
 
@@ -59,11 +62,13 @@ jobs:
           INPUT_MODE: ${{ inputs.mode }}
           INGREDIENT_IDS: ${{ inputs.ingredient_ids }}
           DRAFT_LIMIT: ${{ inputs.draft_limit }}
+          DRAFT_SECTIONS: ${{ inputs.draft_sections }}
         run: |
           args=(run --mode pipeline)
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_MODE" = "drafts" ]; then
             args=(run --mode drafts)
             if [ -n "$INGREDIENT_IDS" ]; then args+=(--ingredient-ids "$INGREDIENT_IDS"); fi
             if [ -n "$DRAFT_LIMIT" ]; then args+=(--draft-limit "$DRAFT_LIMIT"); fi
+            if [ -n "$DRAFT_SECTIONS" ]; then args+=(--draft-sections "$DRAFT_SECTIONS"); fi
           fi
           submission-pipeline "${args[@]}"

@@ -1,7 +1,7 @@
-import { curatorHandler, ingredientIds } from "../_shared/curator.ts";
+import { curatorHandler, draftSections, ingredientIds } from "../_shared/curator.ts";
 import {
   anthropicJson,
-  proposalPrompt,
+  proposalPromptFor,
   validateProposal,
   type Vocabulary,
 } from "../_shared/proposal.ts";
@@ -10,6 +10,7 @@ Deno.serve(curatorHandler(async (body, { client }) => {
   const ids = body.mode === "vocabulary"
     ? null
     : ingredientIds(body.ingredient_ids, 5);
+  const sections = ids === null ? undefined : draftSections(body.sections);
   const [tags, functions] = await Promise.all([
     client.from("tags").select("type,label"),
     client.from("functions").select("code,label,description"),
@@ -60,7 +61,7 @@ Deno.serve(curatorHandler(async (body, { client }) => {
       ).eq("ingredient_id", id);
       if (sources.error) throw sources.error;
       const value = await anthropicJson(
-        proposalPrompt +
+        proposalPromptFor(sections) +
           JSON.stringify({
             ingredient: ingredient.data,
             sources: sources.data,
@@ -71,7 +72,13 @@ Deno.serve(curatorHandler(async (body, { client }) => {
       if (value === null) {
         return { ingredient_id: id, error: "No grounded proposal available" };
       }
-      const proposal = validateProposal(value, vocabulary, id, verified.data);
+      const proposal = validateProposal(
+        value,
+        vocabulary,
+        id,
+        verified.data,
+        sections,
+      );
       const created = await client.rpc("create_ingredient_draft", {
         p_ingredient_id: id,
         p_proposal: proposal,

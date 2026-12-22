@@ -22,6 +22,7 @@ import {
 import {
   blankProposalItem,
   describeProposalItem,
+  missingDraftSections,
   orderDraftEntries,
   draftItemPayload,
   proposalKinds,
@@ -540,5 +541,57 @@ it("draft overview puts profile and quick facts ahead of other proposal items", 
   ];
   expect(orderDraftEntries(entries).map((entry) => entry.key)).toEqual([
     3, 2, 0, 1, 4,
+  ]);
+});
+
+it("missing draft sections lists the catalog sections an ingredient has no records for", () => {
+  const data = fixture();
+  const id = "ingredient";
+  data.ingredient_profiles = [
+    {
+      ingredient_id: id,
+      rating: "goodie",
+      summary: "Summary",
+      source_id: null,
+      reviewed_by: null,
+      reviewed_at: "2026-01-01",
+    },
+  ];
+  data.ingredient_notes = [
+    {
+      id: "note",
+      ingredient_id: id,
+      kind: "quick_fact",
+      body: "Fact",
+      sort_order: 0,
+      source_id: null,
+    },
+  ];
+  data.ingredient_interactions = [
+    {
+      id: "pair",
+      ingredient_a_id: "other",
+      ingredient_b_id: id,
+      kind: "works_well",
+      message: "Pairs well",
+      source_id: null,
+    },
+  ];
+  expect(missingDraftSections(id, data)).toEqual([
+    "notes",
+    "functions",
+    "tags",
+    "warnings",
+    "regulations",
+  ]);
+  expect(missingDraftSections("empty", data)).toEqual([
+    "summary",
+    "quick_facts",
+    "notes",
+    "functions",
+    "tags",
+    "warnings",
+    "regulations",
+    "pairings",
   ]);
 });

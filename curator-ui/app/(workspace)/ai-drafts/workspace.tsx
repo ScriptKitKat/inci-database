@@ -4,7 +4,13 @@ import { useState } from "react";
 import { runDrafts, suggestVocabulary, callRpc } from "@/app/actions";
 import type { Snapshot } from "@/lib/shared/types";
 import { instantAllowed } from "@/lib/shared/workspace";
-import { describeProposalItem, tagTypes } from "@/lib/shared/catalog";
+import {
+  describeProposalItem,
+  draftSections,
+  tagTypes,
+  type DraftSection,
+} from "@/lib/shared/catalog";
+import { DraftSectionPicker } from "@/components/DraftSectionPicker";
 import { DraftEditor } from "@/components/DraftEditor";
 import { RpcForm, useMutation } from "@/components/mutations";
 function Vocabularies({ data }: { data: Snapshot }) {
@@ -183,6 +189,7 @@ export function DraftsWorkspace({
   const [tab, setTab] = useState("drafts");
   const [selected, setSelected] = useState<string[]>([]);
   const [limit, setLimit] = useState(25);
+  const [sections, setSections] = useState<DraftSection[]>([...draftSections]);
   const mutation = useMutation();
   const pending = data.ingredient_drafts
     .filter((d) => d.status === "pending")
@@ -289,18 +296,28 @@ export function DraftsWorkspace({
               Select ingredients for an instant draft or a background batch.
               With no selection, a background batch uses the top N by usage.
             </p>
+            <DraftSectionPicker
+              value={sections}
+              onChange={setSections}
+              data={data}
+              ingredientId={selected.length === 1 ? selected[0] : undefined}
+            />
             <div className="toolbar">
               <div className="row">
                 <button
-                  disabled={!instantAllowed(selected) || mutation.pending}
-                  onClick={() => mutation.run(() => runDrafts(selected, false))}
+                  disabled={
+                    !instantAllowed(selected) ||
+                    mutation.pending ||
+                    sections.length === 0
+                  }
+                  onClick={() => mutation.run(() => runDrafts(selected, false, undefined, sections))}
                 >
                   Run Instant Draft (1–5)
                 </button>
                 <button
-                  disabled={mutation.pending}
+                  disabled={mutation.pending || sections.length === 0}
                   onClick={() =>
-                    mutation.run(() => runDrafts(selected, true, limit))
+                    mutation.run(() => runDrafts(selected, true, limit, sections))
                   }
                 >
                   Run Background Batch

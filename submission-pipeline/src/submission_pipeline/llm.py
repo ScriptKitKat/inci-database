@@ -114,9 +114,51 @@ def _valid_other(value: str, target_id: str, verified_ids: set[str]) -> bool:
     return value != target_id.lower() and value in verified_ids
 
 
+
+DRAFT_SECTIONS = (
+    "summary",
+    "quick_facts",
+    "notes",
+    "functions",
+    "tags",
+    "warnings",
+    "regulations",
+    "pairings",
+)
+
+
+def item_section(item: dict[str, Any]) -> str | None:
+    kind = item.get("kind")
+    if kind == "profile":
+        return "summary"
+    if kind == "note":
+        return "quick_facts" if item.get("note_kind") == "quick_fact" else "notes"
+    return {
+        "function": "functions",
+        "tag": "tags",
+        "warning": "warnings",
+        "regulation": "regulations",
+        "interaction": "pairings",
+    }.get(kind)
+
+
+def section_instruction(sections: list[str] | None) -> str:
+    if not sections:
+        return ""
+    return (
+        " Generate ONLY items belonging to these requested sections and omit every other item, "
+        "including identity and alias: " + ", ".join(sections) + ". Section meanings: "
+        "summary = profile rating and summary; quick_facts = note items with note_kind quick_fact; "
+        "notes = note items with note_kind how_it_works, usage_tip, or typical_concentration; "
+        "functions = function items; tags = tag items; warnings = warning items; "
+        "regulations = regulation items; pairings = interaction items."
+    )
+
+
 def validate_proposal(
     value: Any, vocabulary: dict[str, list[dict[str, Any]]], target_id: str,
     verified_ingredients: list[dict[str, Any]],
+    sections: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not value:
         raise ValueError("draft must contain items")
@@ -162,12 +204,17 @@ def validate_proposal(
                 raise ValueError("interaction requires an existing verified other ingredient")
             item["other_ingredient_id"] = other
         proposal.append(item)
+    if sections is not None:
+        proposal = [item for item in proposal if item_section(item) in sections]
+        if not proposal:
+            raise ValueError("draft must contain items")
     return proposal
 
 
 def propose_details(
     ingredient: dict[str, Any], sources: list[dict[str, Any]],
     vocabulary: dict[str, list[dict[str, Any]]], verified_ingredients: list[dict[str, Any]],
+    sections: list[str] | None = None,
 ) -> list[dict[str, Any]] | None:
     target_id = ingredient["ingredient_id"]
     others = [row for row in verified_ingredients if row["id"] != target_id]
@@ -188,7 +235,7 @@ def propose_details(
         "Choose functions only from the controlled vocabulary. Reuse matching tags or propose a "
         "clear label of an allowed type. Interactions must reference a supplied verified_ingredients "
         "id different from the target. CosIng existence alone does not prove a rating or regulatory "
-        "approval. " + CLAIM_RULES + " Input: "
+        "approval. " + CLAIM_RULES + section_instruction(sections) + " Input: "
         + json.dumps({
             "ingredient": ingredient, "sources": sources, "vocabulary": vocabulary,
             "verified_ingredients": others,
@@ -197,4 +244,4 @@ def propose_details(
     )
     if value is None:
         return None
-    return validate_proposal(value, vocabulary, target_id, verified_ingredients)
+    return validate_proposal(value, vocabulary, target_id, verified_ingredients, sections)

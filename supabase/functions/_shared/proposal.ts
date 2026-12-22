@@ -1,4 +1,4 @@
-import { RequestError, secret } from "./curator.ts";
+import { type DraftSection, RequestError, secret } from "./curator.ts";
 
 export type Item = Record<string, string | number> & {
   kind: string;
@@ -72,16 +72,30 @@ function validSource(value: string): boolean {
   return !url.username && !url.password;
 }
 
+export function itemSection(item: Item): DraftSection | null {
+  if (item.kind === "profile") return "summary";
+  if (item.kind === "note") {
+    return item.note_kind === "quick_fact" ? "quick_facts" : "notes";
+  }
+  if (item.kind === "function") return "functions";
+  if (item.kind === "tag") return "tags";
+  if (item.kind === "warning") return "warnings";
+  if (item.kind === "regulation") return "regulations";
+  if (item.kind === "interaction") return "pairings";
+  return null;
+}
+
 export function validateProposal(
   value: unknown,
   vocabulary: Vocabulary,
   targetId: string,
   verifiedIngredients: VerifiedIngredient[],
+  sections?: DraftSection[],
 ): Item[] {
   if (!Array.isArray(value) || !value.length) {
     throw new Error("Draft items required");
   }
-  return value.map((entry: unknown) => {
+  const proposal = value.map((entry: unknown) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new Error("Invalid item");
     }
@@ -137,7 +151,13 @@ export function validateProposal(
       item.other_ingredient_id = other;
     }
     return item;
+  }).filter((item) => {
+    if (!sections) return true;
+    const section = itemSection(item);
+    return section !== null && sections.includes(section);
   });
+  if (!proposal.length) throw new Error("Draft items required");
+  return proposal;
 }
 
 const claimRules =
@@ -174,3 +194,12 @@ export async function anthropicJson(prompt: string): Promise<unknown> {
 export const proposalPrompt =
   "Research this verified ingredient for HUMAN review. Open actual sources; omit ungrounded claims. Return null if ungrounded, otherwise a JSON array. Every item requires kind. source_url is optional: include the page you accessed when available and never invent one. Kinds: identity(cas_no,ec_no); alias(alias); profile(rating=wowza/goodie/neutral/ew_ew/unrated,summary); function(code,label,description); tag(type=benefit/concern/allergen/skin_type/origin/flag,label); note(note_kind=how_it_works/usage_tip/typical_concentration/quick_fact,body,sort_order); warning(warning_kind=time_of_day/sun_sensitivity/body_area/irritation/interaction,optional scope=am/pm/eye_area/lips/broken_skin,severity=info/caution/avoid,message); regulation(authority,status=allowed/restricted/prohibited/not_listed,checked_at=YYYY-MM-DD,annex_ref,max_concentration,conditions); interaction(other_ingredient_id,interaction_kind=avoid/caution/works_well,message). Choose functions only from the controlled vocabulary. Reuse matching tags or propose a clear label of an allowed type. Interactions must reference a supplied verified_ingredients id different from the target. CosIng existence alone proves neither rating nor regulatory approval. " +
   claimRules + " Input: ";
+
+export function proposalPromptFor(sections?: DraftSection[]): string {
+  const restriction = sections
+    ? " Generate ONLY items belonging to these requested sections and omit every other item, including identity and alias: " +
+      sections.join(", ") +
+      ". Section meanings: summary = profile rating and summary; quick_facts = note items with note_kind quick_fact; notes = note items with note_kind how_it_works, usage_tip, or typical_concentration; functions = function items; tags = tag items; warnings = warning items; regulations = regulation items; pairings = interaction items."
+    : "";
+  return proposalPrompt.replace(" Input: ", restriction + " Input: ");
+}

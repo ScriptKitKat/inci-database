@@ -28,7 +28,7 @@ def test_drafts_are_only_proposed(monkeypatch):
     monkeypatch.setattr(db, "create_draft", lambda *args: drafted.append(args) or "draft")
     assert drafts.run() == {"drafted": 1, "skipped": 0, "failed": 0}
     assert drafted == [("one", proposal)]
-    assert received == [(ingredient, [], {"tags": [], "functions": []}, verified)]
+    assert received == [(ingredient, [], {"tags": [], "functions": []}, verified, None)]
 
 
 def test_purge_deletes_storage_before_rows(monkeypatch):

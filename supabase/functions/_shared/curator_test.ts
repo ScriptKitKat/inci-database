@@ -1,6 +1,7 @@
 import {
   batchInput,
   curatorHandler,
+  draftSections,
   ingredientIds,
   RequestError,
 } from "./curator.ts";
@@ -180,4 +181,41 @@ Deno.test("proposal rejects invalid kinds, values, and pairings", () => {
     ]
   ) rejects(() => validate([item]));
   rejects(() => validate([]));
+});
+
+Deno.test("draft sections parse, dedupe, and reject empty or unknown values", () => {
+  assert(draftSections(undefined) === undefined);
+  assert(draftSections(["quick_facts", "summary", "quick_facts"])?.join(",") === "quick_facts,summary");
+  rejects(() => draftSections([]));
+  rejects(() => draftSections(["identity"]));
+  rejects(() => draftSections("summary"));
+  const batch = batchInput({ sections: ["summary", "quick_facts"] });
+  assert(batch.mode === "drafts" && batch.sections?.join(",") === "summary,quick_facts");
+  rejects(() => batchInput({ mode: "pipeline", sections: ["summary"] }));
+});
+Deno.test("proposal section filter keeps only requested sections", () => {
+  const items = validateProposal(
+    [
+      { kind: "profile", rating: "goodie", summary: "Summary" },
+      { kind: "note", note_kind: "quick_fact", body: "Fact" },
+      { kind: "note", note_kind: "usage_tip", body: "Tip" },
+      { kind: "alias", alias: "Alias" },
+      { kind: "function", code: "humectant", label: "Humectant" },
+    ],
+    vocabulary,
+    target,
+    verified,
+    ["summary", "quick_facts"],
+  );
+  assert(items.length === 2);
+  assert(items[0].kind === "profile" && items[1].note_kind === "quick_fact");
+  rejects(() =>
+    validateProposal(
+      [{ kind: "alias", alias: "Alias" }],
+      vocabulary,
+      target,
+      verified,
+      ["summary"],
+    )
+  );
 });

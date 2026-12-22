@@ -5,7 +5,11 @@ from .. import db, llm
 logger = logging.getLogger(__name__)
 
 
-def run(ingredient_ids: list[str] | None = None, limit: int | None = None) -> dict[str, int]:
+def run(
+    ingredient_ids: list[str] | None = None,
+    limit: int | None = None,
+    sections: list[str] | None = None,
+) -> dict[str, int]:
     counters = {"drafted": 0, "skipped": 0, "failed": 0}
     candidates = (
         db.draft_candidates(ingredient_ids)
@@ -20,7 +24,7 @@ def run(ingredient_ids: list[str] | None = None, limit: int | None = None) -> di
         try:
             ingredient_id = ingredient["ingredient_id"]
             proposal = llm.propose_details(
-                ingredient, db.ingredient_sources(ingredient_id), vocabulary, verified,
+                ingredient, db.ingredient_sources(ingredient_id), vocabulary, verified, sections,
             )
             if proposal and db.create_draft(ingredient_id, proposal):
                 counters["drafted"] += 1

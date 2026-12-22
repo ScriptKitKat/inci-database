@@ -301,3 +301,58 @@ export function orderDraftEntries<T extends { item: ProposalItem }>(
     )
     .map(({ entry }) => entry);
 }
+
+export const draftSections = [
+  "summary",
+  "quick_facts",
+  "notes",
+  "functions",
+  "tags",
+  "warnings",
+  "regulations",
+  "pairings",
+] as const;
+export type DraftSection = (typeof draftSections)[number];
+export const draftSectionLabels: Record<DraftSection, string> = {
+  summary: "Summary & rating",
+  quick_facts: "Quick facts",
+  notes: "How it works & usage",
+  functions: "Functions",
+  tags: "Tags",
+  warnings: "Warnings",
+  regulations: "Regulations",
+  pairings: "Pairings",
+};
+export function missingDraftSections(
+  ingredientId: string,
+  data: Snapshot,
+): DraftSection[] {
+  const notes = data.ingredient_notes.filter(
+    (note) => note.ingredient_id === ingredientId,
+  );
+  const present: Record<DraftSection, boolean> = {
+    summary: data.ingredient_profiles.some(
+      (profile) => profile.ingredient_id === ingredientId,
+    ),
+    quick_facts: notes.some((note) => note.kind === "quick_fact"),
+    notes: notes.some((note) =>
+      ["how_it_works", "usage_tip", "typical_concentration"].includes(note.kind),
+    ),
+    functions: data.ingredient_functions.some(
+      (row) => row.ingredient_id === ingredientId,
+    ),
+    tags: data.ingredient_tags.some((row) => row.ingredient_id === ingredientId),
+    warnings: data.ingredient_warnings.some(
+      (row) => row.ingredient_id === ingredientId,
+    ),
+    regulations: data.ingredient_regulations.some(
+      (row) => row.ingredient_id === ingredientId,
+    ),
+    pairings: data.ingredient_interactions.some(
+      (row) =>
+        row.ingredient_a_id === ingredientId ||
+        row.ingredient_b_id === ingredientId,
+    ),
+  };
+  return draftSections.filter((section) => !present[section]);
+}
