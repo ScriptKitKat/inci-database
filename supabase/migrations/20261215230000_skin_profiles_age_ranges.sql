@@ -1,9 +1,9 @@
+ALTER TABLE public.skin_profiles
+  DROP CONSTRAINT IF EXISTS skin_profiles_age_bracket_valid;
+
 UPDATE public.skin_profiles
 SET age_bracket = 'age_45_54'
 WHERE age_bracket = 'age_45_plus';
-
-ALTER TABLE public.skin_profiles
-  DROP CONSTRAINT IF EXISTS skin_profiles_age_bracket_valid;
 
 ALTER TABLE public.skin_profiles
   ADD CONSTRAINT skin_profiles_age_bracket_valid CHECK (
