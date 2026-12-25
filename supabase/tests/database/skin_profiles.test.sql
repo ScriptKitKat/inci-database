@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(11);
+SELECT plan(16);
 
 SELECT has_table('public', 'skin_profiles', 'skin profiles exists after migration replay');
 SELECT is((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.skin_profiles'::regclass),
@@ -34,6 +34,18 @@ SELECT throws_ok($$ UPDATE public.skin_profiles SET concerns = ARRAY['acne', 're
   'more than three concerns are rejected');
 SELECT lives_ok($$ UPDATE public.skin_profiles SET concerns = '{}' $$,
   'empty concerns are accepted');
+
+SELECT lives_ok($$ UPDATE public.skin_profiles SET age_bracket = 'age_45_54' $$,
+  'age 45 to 54 bracket is accepted');
+SELECT lives_ok($$ UPDATE public.skin_profiles SET age_bracket = 'age_55_64' $$,
+  'age 55 to 64 bracket is accepted');
+SELECT lives_ok($$ UPDATE public.skin_profiles SET age_bracket = 'age_65_74' $$,
+  'age 65 to 74 bracket is accepted');
+SELECT lives_ok($$ UPDATE public.skin_profiles SET age_bracket = 'age_75_plus' $$,
+  'age 75 plus bracket is accepted');
+SELECT throws_ok($$ UPDATE public.skin_profiles SET age_bracket = 'age_45_plus' $$,
+  '23514', 'new row for relation "skin_profiles" violates check constraint "skin_profiles_age_bracket_valid"',
+  'retired age 45 plus bracket is rejected');
 
 SELECT * FROM finish();
 ROLLBACK;
