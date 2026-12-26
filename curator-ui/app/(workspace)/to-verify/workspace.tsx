@@ -1,4 +1,7 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
+import { autoVerifyCosing } from "@/app/actions";
+import { useMutation } from "@/components/mutations";
 import Link from "next/link";
 import { useState } from "react";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
@@ -20,11 +23,11 @@ function VerifyCard({
   return (
     <section className="panel">
       <div className="toolbar">
-        <h2>{ingredient.inci_name}</h2>
+        <h2>{ingredientDisplayName(ingredient.inci_name)}</h2>
         <button onClick={open}>AI Draft / Verify →</button>
       </div>
       <IngredientReferences ingredient={ingredient} data={data} />
-      <VerifyIngredient ingredient={ingredient} onDraft={open} />
+      <VerifyIngredient data={data} ingredient={ingredient} onDraft={open} />
       <MergeIngredient ingredient={ingredient} data={data} />
     </section>
   );
@@ -41,13 +44,8 @@ function productCount(data: Snapshot, ingredientId: string) {
       .map((f) => f.product_id),
   ).size;
 }
-export function VerifyWorkspace({
-  data,
-  id,
-}: {
-  data: Snapshot;
-  id?: string;
-}) {
+export function VerifyWorkspace({ data, id }: { data: Snapshot; id?: string }) {
+  const batch = useMutation();
   const [drawer, setDrawer] = useState<string | null>(null);
   const rows = data.ingredients
     .filter((i) => !i.verified_at && !i.merged_into_id)
@@ -60,7 +58,7 @@ export function VerifyWorkspace({
           <Link href="/to-verify">← Back to To Verify</Link>
         </p>
         <span className="eyebrow">EVIDENCE BEFORE ENRICHMENT</span>
-        <h1>{selected.inci_name}</h1>
+        <h1>{ingredientDisplayName(selected.inci_name)}</h1>
         <VerifyCard
           ingredient={selected}
           data={data}
@@ -84,6 +82,13 @@ export function VerifyWorkspace({
       <p className="lede">
         Confirm that each ingredient exists before writing its story.
       </p>
+      <button
+        disabled={batch.pending || !rows.length}
+        onClick={() => batch.run(() => autoVerifyCosing())}
+      >
+        Auto-verify with CosIng
+      </button>
+      {batch.feedback}
       {rows.length ? (
         <table>
           <thead>
@@ -99,7 +104,9 @@ export function VerifyWorkspace({
             {rows.map((i) => (
               <tr key={i.id}>
                 <td>
-                  <Link href={"/to-verify?id=" + i.id}>{i.inci_name}</Link>
+                  <Link href={"/to-verify?id=" + i.id}>
+                    {ingredientDisplayName(i.inci_name)}
+                  </Link>
                 </td>
                 <td>
                   {i.cosing_ref_no

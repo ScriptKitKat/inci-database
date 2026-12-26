@@ -29,3 +29,45 @@ def test_retention_can_be_configured(monkeypatch):
     monkeypatch.setattr(db, "rpc", lambda name, params: calls.append(params) or [])
     db.purge_candidates()
     assert calls == [{"purge_days": 21}]
+
+
+def test_cosing_verification_skips_aliases_colliding_with_active_names(monkeypatch):
+    from types import SimpleNamespace
+    from submission_pipeline import cosing
+
+    record = {"substanceId": "12345", "inciName": "CI 77891", "otherNames": ["Titanium Dioxide", "Safe Alias"]}
+    monkeypatch.setattr(cosing, "lookup_reference", lambda ref: record.copy())
+
+    class Catalog:
+        def table(self, name):
+            assert name == "ingredients"
+            return self
+
+        def select(self, columns):
+            assert columns == "inci_name"
+            return self
+
+        def is_(self, column, value):
+            assert (column, value) == ("merged_into_id", "null")
+            return self
+
+        def neq(self, column, value):
+            assert (column, value) == ("id", "colorant")
+            return self
+
+        def order(self, column):
+            assert column == "id"
+            return self
+
+        def range(self, start, end):
+            assert (start, end) == (0, 999)
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[{"inci_name": "TITANIUM DIOXIDE"}])
+
+    monkeypatch.setattr(db, "client", lambda: Catalog())
+    calls = []
+    monkeypatch.setattr(db, "rpc", lambda name, params: calls.append((name, params)))
+    db.verify_ingredient("colorant", {"inci_name": "CI 77891", "ref_no": "12345"})
+    assert calls == [("apply_cosing_verification", {"p_id": "colorant", "p_record": {**record, "otherNames": ["Safe Alias"]}})]

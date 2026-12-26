@@ -83,3 +83,42 @@ def cached_lookup(name: str) -> dict[str, str] | None:
     result = lookup_exact(name)
     db.cache_cosing(name, result)
     return result
+
+
+def lookup_reference(ref: str) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9]+", ref):
+        raise ValueError("invalid CosIng reference")
+    config = search_config()
+    response = httpx.post(
+        config["euSearchApiUrl"],
+        params={"apiKey": config["euSearchApiKey"], "text": "*", "pageSize": 10, "pageNumber": 1},
+        files={"query": ("query.json", json.dumps({"bool": {"must": [{"term": {"substanceId": ref}}]}}), "application/json")},
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload.get("results"), list):
+        raise ValueError("invalid CosIng response")
+    records = [row.get("metadata", {}) for row in payload["results"]]
+    records = [row for row in records if row.get("substanceId") == [ref]
+               and row.get("itemType") == ["ingredient"] and row.get("status") == ["Active"]]
+    if len(records) != 1:
+        raise ValueError("active CosIng ingredient not found uniquely")
+    metadata = records[0]
+
+    def values(key: str) -> list[str]:
+        value = metadata.get(key, [])
+        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            raise ValueError(f"invalid CosIng {key}")
+        return [item.strip() for item in value if item.strip()]
+
+    names = values("inciName")
+    if len(names) != 1:
+        raise ValueError("invalid CosIng INCI name")
+    return {
+        "substanceId": ref, "inciName": names[0],
+        "casNo": " / ".join(values("casNo")) or None,
+        "ecNo": " / ".join(values("ecNo")) or None,
+        "functionName": list(dict.fromkeys(values("functionName"))),
+        "otherNames": list(dict.fromkeys(name for key in ("inciUsaName", "innName", "phEurName", "chemicalName") for name in values(key))),
+    }

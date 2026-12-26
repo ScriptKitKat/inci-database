@@ -8,8 +8,10 @@ import type {
   Job,
   Snapshot,
   Submission,
+  Token,
 } from "@/lib/shared/types";
 import {
+  ingredientDisplayName,
   brandPayload,
   failedSubmissions,
   processingSubmissions,
@@ -26,6 +28,42 @@ import { IngredientDrawer } from "@/components/IngredientDrawer";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { RpcButton, RpcForm, useMutation } from "@/components/mutations";
 
+function EditToken({ token, onSaved }: { token: Token; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <span>
+        {ingredientDisplayName(token.raw_text)}{" "}
+        <button type="button" onClick={() => setEditing(true)}>
+          Edit
+        </button>
+      </span>
+    );
+  return (
+    <div>
+      <RpcForm
+        name="update_submission_token_text"
+        params={{ p_token_id: token.id }}
+        fields={[
+          {
+            name: "p_raw_text",
+            label: "Ingredient label text",
+            value: token.raw_text,
+            required: true,
+          },
+        ]}
+        label="Save label"
+        onSaved={() => {
+          onSaved();
+          setEditing(false);
+        }}
+      />
+      <button type="button" onClick={() => setEditing(false)}>
+        Cancel
+      </button>
+    </div>
+  );
+}
 function AddToken({
   submission,
   data,
@@ -284,6 +322,21 @@ function SubmissionReview({
       </section>
       <section className="panel">
         <h2>Ingredient resolution</h2>
+        {decidable && (
+          <button
+            disabled={tokenMutation.pending}
+            onClick={() =>
+              tokenMutation.run(
+                () =>
+                  callRpc("rematch_submission_tokens", {
+                    p_submission_id: submission.id,
+                  }),
+              )
+            }
+          >
+            Re-run matcher
+          </button>
+        )}
         <p className="muted">
           Link a match, create a new unverified ingredient, or exclude junk.
           Open a linked ingredient to verify or draft.
@@ -306,7 +359,16 @@ function SubmissionReview({
                 return (
                   <tr key={token.position}>
                     <td>
-                      {index + 1}. {token.raw_text}
+                      {index + 1}.{" "}
+                      {decidable ? (
+                        <EditToken
+                          key={token.raw_text}
+                          token={token}
+                          onSaved={() => forget(token.position)}
+                        />
+                      ) : (
+                        ingredientDisplayName(token.raw_text)
+                      )}
                     </td>
                     <td>
                       <select
@@ -622,6 +684,9 @@ export function SubmissionsWorkspace({
           </p>
         </div>
         <div className="stack">
+          <RpcButton name="rematch_open_submissions" params={{}}>
+            Re-match all open
+          </RpcButton>
           <button
             disabled={worker.pending}
             onClick={() => worker.run(runWorker)}

@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { SubmissionsWorkspace } from "@/app/(workspace)/submissions/workspace";
 import { RpcForm } from "./mutations";
 import { DraftEditor } from "./DraftEditor";
 import { ActivityTimeline } from "./ActivityTimeline";
@@ -14,6 +15,10 @@ import { scopeOptions } from "@/lib/shared/catalog";
 import type { Audit, Snapshot } from "@/lib/shared/types";
 vi.mock("@/app/actions", () => ({
   callRpc: vi.fn(async () => ({ data: null })),
+  runDrafts: vi.fn(),
+  autoVerifyCosing: vi.fn(),
+  retryAndRunWorker: vi.fn(),
+  runWorker: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
@@ -247,4 +252,71 @@ it("activity offers undo only for reversible entries that are not undone yet", a
       p_audit_id: "reversible",
     }),
   );
+});
+
+it("edits pending submission token text and preserves unsaved curator resolutions during rematching", async () => {
+  const data = snapshot();
+  data.submissions = [
+    {
+      id: "submission",
+      brand_name: "Brand",
+      product_name: "Cream",
+      status: "ready",
+      created_at: "2026-01-01",
+      product_id: null,
+      reject_reason: null,
+    },
+  ];
+  data.submission_tokens = [
+    {
+      id: "token",
+      submission_id: "submission",
+      position: 0,
+      raw_text: "RETINOL TYPO",
+      ingredient_id: null,
+      suggested_ingredient_id: null,
+      resolution: "pending",
+      evidence: null,
+    },
+  ];
+  const { rerender } = render(
+    <SubmissionsWorkspace data={data} id="submission" />,
+  );
+  const resolution = screen.getByRole("combobox", {
+    name: "Resolution for RETINOL TYPO",
+  });
+  fireEvent.change(resolution, { target: { value: "junk" } });
+  fireEvent.click(screen.getByRole("button", { name: "Re-run matcher" }));
+  await waitFor(() =>
+    expect(callRpc).toHaveBeenCalledWith("rematch_submission_tokens", {
+      p_submission_id: "submission",
+    }),
+  );
+  expect(resolution).toHaveProperty("value", "junk");
+  data.submissions[0].status = "pending";
+  rerender(<SubmissionsWorkspace data={data} id="submission" />);
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Ingredient label text" }),
+    { target: { value: "RETINOL" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save label" }));
+  await waitFor(() =>
+    expect(callRpc).toHaveBeenCalledWith("update_submission_token_text", {
+      p_token_id: "token",
+      p_raw_text: "RETINOL",
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Save label" })).toBeNull(),
+  );
+  data.submission_tokens[0] = {
+    ...data.submission_tokens[0],
+    raw_text: "RETINOL",
+    suggested_ingredient_id: "retinol",
+  };
+  rerender(<SubmissionsWorkspace data={data} id="submission" />);
+  expect(
+    screen.getByRole("combobox", { name: "Link to ingredient…" }),
+  ).toHaveProperty("value", "Retinol");
 });
