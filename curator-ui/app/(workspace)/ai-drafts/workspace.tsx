@@ -1,4 +1,5 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
 import { runDrafts, suggestVocabulary, callRpc } from "@/app/actions";
@@ -179,13 +180,7 @@ function Vocabularies({ data }: { data: Snapshot }) {
     </>
   );
 }
-export function DraftsWorkspace({
-  data,
-  id,
-}: {
-  data: Snapshot;
-  id?: string;
-}) {
+export function DraftsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
   const [tab, setTab] = useState("drafts");
   const [selected, setSelected] = useState<string[]>([]);
   const [limit, setLimit] = useState(25);
@@ -203,8 +198,10 @@ export function DraftsWorkspace({
         </p>
         <span className="eyebrow">HUMAN JUDGMENT, AI ASSISTANCE</span>
         <h1>
-          {data.ingredients.find((i) => i.id === selectedDraft.ingredient_id)
-            ?.inci_name ?? "Draft"}
+          {ingredientDisplayName(
+            data.ingredients.find((i) => i.id === selectedDraft.ingredient_id)
+              ?.inci_name ?? "Draft",
+          )}
         </h1>
         <DraftEditor draft={selectedDraft} data={data} />
       </>
@@ -269,7 +266,9 @@ export function DraftsWorkspace({
                   return (
                     <tr key={draft.id}>
                       <td>
-                        <Link href={"/ai-drafts?id=" + draft.id}>{name}</Link>
+                        <Link href={"/ai-drafts?id=" + draft.id}>
+                          {ingredientDisplayName(name)}
+                        </Link>
                       </td>
                       <td>
                         {draft.proposal.length} item
@@ -310,14 +309,20 @@ export function DraftsWorkspace({
                     mutation.pending ||
                     sections.length === 0
                   }
-                  onClick={() => mutation.run(() => runDrafts(selected, false, undefined, sections))}
+                  onClick={() =>
+                    mutation.run(() =>
+                      runDrafts(selected, false, undefined, sections),
+                    )
+                  }
                 >
                   Run Instant Draft (1–5)
                 </button>
                 <button
                   disabled={mutation.pending || sections.length === 0}
                   onClick={() =>
-                    mutation.run(() => runDrafts(selected, true, limit, sections))
+                    mutation.run(() =>
+                      runDrafts(selected, true, limit, sections),
+                    )
                   }
                 >
                   Run Background Batch
@@ -350,7 +355,7 @@ export function DraftsWorkspace({
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`Select ${i.inci_name}`}
+                        aria-label={`Select ${ingredientDisplayName(i.inci_name)}`}
                         checked={selected.includes(i.id)}
                         onChange={(e) =>
                           setSelected(
@@ -363,7 +368,7 @@ export function DraftsWorkspace({
                     </td>
                     <td>
                       <Link href={`/ingredients?id=${i.id}`}>
-                        {i.inci_name}
+                        {ingredientDisplayName(i.inci_name)}
                       </Link>
                     </td>
                     <td>

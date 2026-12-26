@@ -1,4 +1,5 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
 import { useState } from "react";
 import { callRpc } from "@/app/actions";
 import type { Draft, ProposalItem, Snapshot } from "@/lib/shared/types";
@@ -116,7 +117,10 @@ export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
   return (
     <section className="panel">
       <h3>
-        {data.ingredients.find((i) => i.id === draft.ingredient_id)?.inci_name}{" "}
+        {ingredientDisplayName(
+          data.ingredients.find((i) => i.id === draft.ingredient_id)
+            ?.inci_name ?? "",
+        )}{" "}
         · Pending draft
       </h3>
       <p className="muted">

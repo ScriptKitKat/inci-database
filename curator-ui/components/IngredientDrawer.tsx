@@ -1,31 +1,47 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
-import { callRpc, runDrafts } from "@/app/actions";
+import { autoVerifyCosing, callRpc, runDrafts } from "@/app/actions";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
-import { syncCosingSource, type CosingSource } from "@/lib/shared/workspace";
+import {
+  cosingRefFromUrl,
+  syncCosingSource,
+  type CosingSource,
+} from "@/lib/shared/workspace";
 import { IngredientPicker } from "./IngredientPicker";
 import { useMutation } from "./mutations";
 import { DraftEditor } from "./DraftEditor";
 import { DraftSectionPicker } from "./DraftSectionPicker";
-import {
-  draftSections,
-  type DraftSection,
-} from "@/lib/shared/catalog";
+import { draftSections, type DraftSection } from "@/lib/shared/catalog";
 import { IngredientSections } from "./IngredientSections";
 import { DeleteRecord } from "./DeleteRecord";
 
 export function VerifyIngredient({
   ingredient,
   onDraft,
+  data,
 }: {
   ingredient: Ingredient;
   onDraft?: () => void;
+  data: Snapshot;
 }) {
   const [source, setSource] = useState<CosingSource>(() =>
     syncCosingSource(
       { url: "", ref: "" },
-      { ref: ingredient.cosing_ref_no ?? "" },
+      {
+        ref:
+          ingredient.cosing_ref_no ||
+          data.ingredient_sources
+            .filter((s) => s.ingredient_id === ingredient.id)
+            .map((s) =>
+              cosingRefFromUrl(
+                data.sources.find((row) => row.id === s.source_id)?.url ?? "",
+              ),
+            )
+            .find(Boolean) ||
+          "",
+      },
     ),
   );
   const [draftAfter, setDraftAfter] = useState(false);
@@ -46,11 +62,18 @@ export function VerifyIngredient({
           e.preventDefault();
           mutation.run(
             () =>
-              callRpc("verify_ingredient", {
-                p_id: ingredient.id,
-                p_source_url: source.url.trim(),
-                p_cosing_ref_no: source.ref.trim() || null,
-              }),
+              source.ref.trim() || cosingRefFromUrl(source.url)
+                ? autoVerifyCosing(
+                    ingredient.id,
+                    source.ref.trim() ||
+                      cosingRefFromUrl(source.url) ||
+                      undefined,
+                  )
+                : callRpc("verify_ingredient", {
+                    p_id: ingredient.id,
+                    p_source_url: source.url.trim(),
+                    p_cosing_ref_no: source.ref.trim() || null,
+                  }),
             () => {
               if (draftAfter) onDraft?.();
             },
@@ -232,7 +255,7 @@ export function IngredientDrawer({
       <section
         role="dialog"
         aria-modal="true"
-        aria-label={`${ingredient.inci_name} AI Draft / Verify`}
+        aria-label={`${ingredientDisplayName(ingredient.inci_name)} AI Draft / Verify`}
         className="drawer"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
@@ -258,7 +281,7 @@ export function IngredientDrawer({
         <header>
           <div>
             <span className="eyebrow">AI DRAFT / VERIFY</span>
-            <h2>{ingredient.inci_name}</h2>
+            <h2>{ingredientDisplayName(ingredient.inci_name)}</h2>
           </div>
           <button
             autoFocus
@@ -279,7 +302,7 @@ export function IngredientDrawer({
           </p>
         ) : (
           <>
-            <VerifyIngredient ingredient={ingredient} />
+            <VerifyIngredient ingredient={ingredient} data={data} />
             <IngredientReferences ingredient={ingredient} data={data} />
             <section className="panel">
               <h3>On-demand AI draft</h3>
@@ -319,7 +342,7 @@ export function IngredientDrawer({
             <DeleteRecord
               name="delete_ingredient"
               id={ingredient.id}
-              label={ingredient.inci_name}
+              label={ingredientDisplayName(ingredient.inci_name)}
               listHref="/ingredients"
               note="This permanently deletes the ingredient and its details. It is refused while the ingredient is used in a product formula or is a merge target; use Merge into instead."
             />

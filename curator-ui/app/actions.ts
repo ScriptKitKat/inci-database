@@ -1,5 +1,10 @@
 "use server";
 
+import { fetchCosingRecord } from "@/lib/server/cosing";
+import {
+  cosingRefFromUrl,
+  normalizeIngredientQuery,
+} from "@/lib/shared/workspace";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCurator, sessionClient } from "@/lib/server/session";
@@ -48,6 +53,13 @@ export async function callRpc(
   const { data, error } = await client.rpc(name, params);
   if (error) return { error: error.message };
   revalidatePath("/", "layout");
+  if (name === "rematch_submission_tokens")
+    return { data, message: `${data} token(s) matched` };
+  if (name === "rematch_open_submissions")
+    return {
+      data,
+      message: `${data?.[0]?.tokens_matched ?? 0} token(s) matched across ${data?.[0]?.submissions_checked ?? 0} submissions`,
+    };
   return { data };
 }
 export async function runDrafts(
@@ -112,4 +124,89 @@ export async function suggestVocabulary(): Promise<Result> {
     body: { mode: "vocabulary" },
   });
   return error ? { error: error.message } : { data };
+}
+
+export async function autoVerifyCosing(
+  ingredientId?: string,
+  reference?: string,
+): Promise<Result> {
+  const { client } = await requireCurator();
+  const page = (offset: number) =>
+    client
+      .from("ingredients")
+      .select(
+        "id, inci_name, cosing_ref_no, verified_at, ingredient_sources(sources(url))",
+      )
+      .is("merged_into_id", null)
+      .order("id")
+      .range(offset, offset + 999);
+  const initial = await page(0);
+  if (initial.error) return { error: initial.error.message };
+  const ingredients = initial.data;
+  for (let offset = 1000; ingredients.length === offset; offset += 1000) {
+    const next = await page(offset);
+    if (next.error) return { error: next.error.message };
+    ingredients.push(...next.data);
+  }
+  const canonicalNames = new Map<string, Set<string>>();
+  for (const ingredient of ingredients) {
+    const name = normalizeIngredientQuery(ingredient.inci_name);
+    const owners = canonicalNames.get(name) ?? new Set<string>();
+    owners.add(ingredient.id);
+    canonicalNames.set(name, owners);
+  }
+  if (
+    ingredientId &&
+    !ingredients.some((i) => i.id === ingredientId && !i.verified_at)
+  )
+    return { error: "Unverified active ingredient not found" };
+  let verified = 0;
+  const failures: string[] = [];
+  for (const ingredient of ingredients ?? []) {
+    if (
+      ingredient.verified_at ||
+      (ingredientId && ingredient.id !== ingredientId)
+    )
+      continue;
+    const links = ingredient.ingredient_sources.flatMap((s) =>
+      Array.isArray(s.sources) ? s.sources : s.sources ? [s.sources] : [],
+    );
+    const ref =
+      (ingredientId ? reference?.trim() : null) ||
+      ingredient.cosing_ref_no?.trim() ||
+      links.map((s) => cosingRefFromUrl(s.url)).find(Boolean);
+    if (!ref) {
+      if (ingredientId)
+        failures.push(`${ingredient.inci_name}: CosIng reference required`);
+      continue;
+    }
+    try {
+      const record = await fetchCosingRecord(ref);
+      if (
+        normalizeIngredientQuery(record.inciName) !==
+        normalizeIngredientQuery(ingredient.inci_name)
+      )
+        throw new Error("CosIng INCI name does not match");
+      record.otherNames = record.otherNames.filter(
+        (name) =>
+          ![...(canonicalNames.get(normalizeIngredientQuery(name)) ?? [])].some(
+            (id) => id !== ingredient.id,
+          ),
+      );
+      const { error: applyError } = await client.rpc(
+        "apply_cosing_verification",
+        { p_id: ingredient.id, p_record: record },
+      );
+      if (applyError) throw new Error(applyError.message);
+      verified++;
+    } catch (error) {
+      failures.push(
+        `${ingredient.inci_name}: ${error instanceof Error ? error.message : "CosIng lookup failed"}`,
+      );
+    }
+  }
+  revalidatePath("/", "layout");
+  return failures.length
+    ? { error: `${verified} verified. ${failures.join("; ")}` }
+    : { message: `${verified} ingredient(s) verified with CosIng` };
 }

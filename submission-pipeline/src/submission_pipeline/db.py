@@ -1,3 +1,5 @@
+import re
+import unicodedata
 from functools import lru_cache
 from typing import Any
 
@@ -66,11 +68,29 @@ def ingredient_queue(verified: bool, limit: int | None = None) -> list[dict[str,
 
 
 def verify_ingredient(ingredient_id: str, result: dict[str, Any]) -> None:
-    rpc("verify_ingredient", {
-        "p_id": ingredient_id, "p_source_url": result["url"],
-        "p_inci_name": result["inci_name"], "p_cosing_ref_no": result["ref_no"],
-        "p_automatic": True,
-    })
+    from .cosing import lookup_reference
+
+    record = lookup_reference(result["ref_no"])
+    if record["inciName"].strip().casefold() != result["inci_name"].strip().casefold():
+        raise ValueError("CosIng reference name changed")
+
+    def normalized(name: str) -> str:
+        value = unicodedata.normalize("NFKD", name)
+        value = "".join(char for char in value if not unicodedata.combining(char))
+        return " ".join(re.sub(r"[^a-z0-9 ]", "", value.lower()).split())
+
+    collisions = set()
+    offset = 0
+    while True:
+        active = client().table("ingredients").select("inci_name").is_(
+            "merged_into_id", "null"
+        ).neq("id", ingredient_id).order("id").range(offset, offset + 999).execute().data or []
+        collisions.update(normalized(row["inci_name"]) for row in active)
+        if len(active) < 1000:
+            break
+        offset += 1000
+    record["otherNames"] = [name for name in record["otherNames"] if normalized(name) not in collisions]
+    rpc("apply_cosing_verification", {"p_id": ingredient_id, "p_record": record})
 
 
 def ingredient_sources(ingredient_id: str) -> list[dict[str, Any]]:

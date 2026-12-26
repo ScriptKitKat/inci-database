@@ -1,3 +1,4 @@
+import { ingredientDisplayName } from "./workspace";
 import type { ProposalItem, Snapshot } from "./types";
 
 export const ratings = ["wowza", "goodie", "neutral", "ew_ew", "unrated"];
@@ -272,8 +273,10 @@ export function describeProposalItem(item: ProposalItem, data: Snapshot) {
     regulation: [text("authority"), text("status")].filter(Boolean).join(" · "),
     interaction: [
       text("interaction_kind"),
-      data.ingredients.find((i) => i.id === text("other_ingredient_id"))
-        ?.inci_name,
+      ingredientDisplayName(
+        data.ingredients.find((i) => i.id === text("other_ingredient_id"))
+          ?.inci_name ?? "",
+      ),
     ]
       .filter(Boolean)
       .join(" · "),
@@ -336,12 +339,16 @@ export function missingDraftSections(
     ),
     quick_facts: notes.some((note) => note.kind === "quick_fact"),
     notes: notes.some((note) =>
-      ["how_it_works", "usage_tip", "typical_concentration"].includes(note.kind),
+      ["how_it_works", "usage_tip", "typical_concentration"].includes(
+        note.kind,
+      ),
     ),
     functions: data.ingredient_functions.some(
       (row) => row.ingredient_id === ingredientId,
     ),
-    tags: data.ingredient_tags.some((row) => row.ingredient_id === ingredientId),
+    tags: data.ingredient_tags.some(
+      (row) => row.ingredient_id === ingredientId,
+    ),
     warnings: data.ingredient_warnings.some(
       (row) => row.ingredient_id === ingredientId,
     ),

@@ -1,4 +1,9 @@
 "use client";
+import {
+  ingredientAliasGroups,
+  ingredientAliases,
+  ingredientDisplayName,
+} from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
 import type { Snapshot } from "@/lib/shared/types";
@@ -23,6 +28,7 @@ export function IngredientsWorkspace({
         <IngredientEditor key={selected.id} ingredient={selected} data={data} />
       </>
     );
+  const aliasGroups = ingredientAliasGroups(data.ingredient_aliases);
   const rows = ingredientRows(data, query, filter, sort);
   return (
     <>
@@ -84,7 +90,14 @@ export function IngredientsWorkspace({
           {rows.map((i) => (
             <tr key={i.id}>
               <td>
-                <Link href={`/ingredients?id=${i.id}`}>{i.inci_name}</Link>
+                <Link href={`/ingredients?id=${i.id}`}>
+                  {ingredientDisplayName(i.inci_name)}
+                </Link>
+                <small>
+                  {ingredientAliases(aliasGroups.get(i.id) ?? [], i.id, query)
+                    .map((a) => ingredientDisplayName(a.alias))
+                    .join(" · ")}
+                </small>
               </td>
               <td>
                 <span className="chip">

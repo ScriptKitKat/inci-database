@@ -14,24 +14,92 @@ export function isCurator(
 ) {
   return user?.app_metadata?.glowly_curator === true;
 }
+export function ingredientDisplayName(name: string) {
+  return name
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replace(/[a-z]+/g, (word) =>
+      /^(ci|peg|ppg|edta|bha|bht|dna|rna|pca|pvp|vp|va)$/.test(word)
+        ? word.toUpperCase()
+        : word[0].toUpperCase() + word.slice(1),
+    );
+}
+export function normalizeIngredientQuery(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, "")
+    .replace(/ +/g, " ")
+    .trim();
+}
+export function ingredientAliasGroups(aliases: Alias[]) {
+  const groups = new Map<string, Alias[]>();
+  for (const alias of aliases) {
+    const group = groups.get(alias.ingredient_id) ?? [];
+    group.push(alias);
+    groups.set(alias.ingredient_id, group);
+  }
+  return groups;
+}
+export function ingredientAliases(
+  aliases: Alias[],
+  ingredientId: string,
+  query = "",
+) {
+  const words = normalizeIngredientQuery(query).split(/\s+/).filter(Boolean);
+  const matches = (alias: Alias) =>
+    words.every((word) => normalizeIngredientQuery(alias.alias).includes(word));
+  return aliases
+    .filter((a) => a.ingredient_id === ingredientId)
+    .sort(
+      (a, b) =>
+        Number(matches(b)) - Number(matches(a)) ||
+        a.alias.localeCompare(b.alias),
+    );
+}
 export function searchIngredients(
   ingredients: Ingredient[],
   aliases: Alias[],
   query: string,
   exclude?: string,
 ) {
-  const term = query.trim().toLocaleLowerCase();
-  const matches = new Set(
-    aliases
-      .filter((a) => a.alias.toLocaleLowerCase().includes(term))
-      .map((a) => a.ingredient_id),
-  );
-  return ingredients.filter(
-    (i) =>
-      !i.merged_into_id &&
-      i.id !== exclude &&
-      (i.inci_name.toLocaleLowerCase().includes(term) || matches.has(i.id)),
-  );
+  const term = normalizeIngredientQuery(query);
+  const words = term.split(/\s+/).filter(Boolean);
+  const allWords = (value: string) =>
+    words.every((word) => value.includes(word));
+  const groups = ingredientAliasGroups(aliases);
+  const ranked = ingredients
+    .filter((i) => !i.merged_into_id && i.id !== exclude)
+    .map((ingredient) => {
+      const name = normalizeIngredientQuery(ingredient.inci_name);
+      const names = (groups.get(ingredient.id) ?? []).map((a) =>
+        normalizeIngredientQuery(a.alias),
+      );
+      const combined = [name, ...names].join(" ");
+      const rank =
+        name === term
+          ? 0
+          : names.includes(term)
+            ? 1
+            : name.startsWith(term) || names.some((a) => a.startsWith(term))
+              ? 2
+              : allWords(name)
+                ? 3
+                : allWords(combined)
+                  ? 4
+                  : 5;
+      return { ingredient, rank };
+    });
+  return ranked
+    .filter((r) => r.rank < 5)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        a.ingredient.inci_name.localeCompare(b.ingredient.inci_name),
+    )
+    .map((r) => r.ingredient);
 }
 export function brandMatches(brands: Brand[], query: string) {
   const normalized = query.trim().toLocaleLowerCase();
@@ -243,13 +311,13 @@ export function ingredientRows(
   filter: string,
   sort: string,
 ) {
-  const matches = new Set(
-    searchIngredients(
-      data.ingredients.map((i) => ({ ...i, merged_into_id: null })),
-      data.ingredient_aliases,
-      query,
-    ).map((i) => i.id),
+  const matchingIngredients = searchIngredients(
+    data.ingredients.map((i) => ({ ...i, merged_into_id: null })),
+    data.ingredient_aliases,
+    query,
   );
+  const matches = new Set(matchingIngredients.map((i) => i.id));
+  const ranks = new Map(matchingIngredients.map((i, index) => [i.id, index]));
   const rated = new Set(
     data.ingredient_profiles
       .filter((p) => p.rating !== "unrated")
@@ -273,6 +341,7 @@ export function ingredientRows(
               (filter === "pending" && pending.has(i.id)))),
     )
     .sort((a, b) => {
+      if (query.trim()) return (ranks.get(a.id) ?? 0) - (ranks.get(b.id) ?? 0);
       if (sort === "newest" || sort === "oldest")
         return (
           (sort === "newest" ? -1 : 1) *

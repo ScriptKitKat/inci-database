@@ -2,6 +2,7 @@
 import Link from "next/link";
 import type { Audit, Snapshot } from "@/lib/shared/types";
 import {
+  ingredientDisplayName,
   auditIngredientId,
   auditTouches,
   auditUndoState,
@@ -14,7 +15,9 @@ function target(row: Audit, data: Snapshot) {
     return {
       path: "ingredients",
       id: ingredientId,
-      name: data.ingredients.find((i) => i.id === ingredientId)?.inci_name,
+      name: ingredientDisplayName(
+        data.ingredients.find((i) => i.id === ingredientId)?.inci_name ?? "",
+      ),
     };
   const paths: Record<string, string> = {
     product: "products",

@@ -51,3 +51,50 @@ def test_network_failure_is_not_cached(monkeypatch):
     monkeypatch.setattr(cosing, "lookup_exact", unavailable)
     with pytest.raises(RuntimeError):
         cosing.cached_lookup("Glycerin")
+
+
+def test_reference_lookup_collects_blank_field_enrichment(monkeypatch):
+    value = payload()
+    value["results"][0]["metadata"].update({
+        "casNo": ["56-81-5"], "ecNo": ["200-289-5"],
+        "functionName": ["HUMECTANT", "HUMECTANT"],
+        "inciUsaName": ["Glycerin"], "innName": ["glycerol"],
+        "phEurName": ["glycerolum"], "chemicalName": ["glycerol"],
+    })
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return value
+
+    monkeypatch.setattr(cosing, "search_config", lambda: {"euSearchApiUrl": cosing.SEARCH_URL, "euSearchApiKey": "test-key"})
+    monkeypatch.setattr(cosing.httpx, "post", lambda *args, **kwargs: calls.append(kwargs) or Response())
+    record = cosing.lookup_reference("34040")
+    assert record == {
+        "substanceId": "34040", "inciName": "GLYCERIN", "casNo": "56-81-5", "ecNo": "200-289-5",
+        "functionName": ["HUMECTANT"], "otherNames": ["Glycerin", "glycerol", "glycerolum"],
+    }
+    assert '"substanceId": "34040"' in calls[0]["files"]["query"][1]
+    value["results"] = []
+    with pytest.raises(ValueError, match="not found uniquely"):
+        cosing.lookup_reference("34040")
+
+
+def test_reference_lookup_rejects_malformed_fields(monkeypatch):
+    value = payload()
+    value["results"][0]["metadata"]["casNo"] = "56-81-5"
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return value
+
+    monkeypatch.setattr(cosing, "search_config", lambda: {"euSearchApiUrl": cosing.SEARCH_URL, "euSearchApiKey": "test-key"})
+    monkeypatch.setattr(cosing.httpx, "post", lambda *args, **kwargs: Response())
+    with pytest.raises(ValueError, match="invalid CosIng casNo"):
+        cosing.lookup_reference("34040")

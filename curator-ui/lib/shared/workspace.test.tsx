@@ -11,6 +11,7 @@ import {
   failedSubmissions,
   processingSubmissions,
   formulaPayload,
+  ingredientDisplayName,
   ingredientRows,
   instantAllowed,
   isCurator,
@@ -192,10 +193,10 @@ it("submissions split into ready review rows, history statuses, and failed pendi
     }),
   );
   data.submission_jobs = [
-    { submission_id: "1", attempts: 1, last_error: "error" },
-    { submission_id: "2", attempts: 3, last_error: null },
-    { submission_id: "3", attempts: 3, last_error: "error" },
-    { submission_id: "4", attempts: 1, last_error: null },
+    { submission_id: "1", attempts: 1, last_error: "error", locked_at: null },
+    { submission_id: "2", attempts: 3, last_error: null, locked_at: null },
+    { submission_id: "3", attempts: 3, last_error: "error", locked_at: null },
+    { submission_id: "4", attempts: 1, last_error: null, locked_at: null },
   ];
   expect(
     failedSubmissions(data).map(({ submission, job }) => [
@@ -216,6 +217,7 @@ it("submissions split into ready review rows, history statuses, and failed pendi
 });
 it("review tokens prefer suggestions until the curator edits a position", () => {
   const token = (position: number, suggested: string | null) => ({
+    id: `token-${position}`,
     submission_id: "s",
     position,
     raw_text: `Token ${position}`,
@@ -553,8 +555,6 @@ it("missing draft sections lists the catalog sections an ingredient has no recor
       rating: "goodie",
       summary: "Summary",
       source_id: null,
-      reviewed_by: null,
-      reviewed_at: "2026-01-01",
     },
   ];
   data.ingredient_notes = [
@@ -613,4 +613,38 @@ it("top-level product, ingredient, and brand deletes are not auto-reversible", (
   expect(
     auditUndoState({ ...base, entity_type: "ingredient_interaction" }, []),
   ).toBe("reversible");
+});
+
+it("formats ingredient names without changing stored names", () => {
+  expect(ingredientDisplayName("  TITANIUM   DIOXIDE ")).toBe(
+    "Titanium Dioxide",
+  );
+  expect(ingredientDisplayName("CI 77891")).toBe("CI 77891");
+  expect(ingredientDisplayName("PEG-40 HYDROGENATED CASTOR OIL")).toBe(
+    "PEG-40 Hydrogenated Castor Oil",
+  );
+});
+
+it("ranks exact names, aliases, prefixes and unordered words and excludes merged ingredients", () => {
+  const rows = [
+    ingredient("ti", "TITANIUM DIOXIDE", ""),
+    ingredient("ni", "NIACINAMIDE", ""),
+    ingredient("exact", "Vitamin B3", ""),
+    ingredient("prefix", "Vitamin B3 Complex", ""),
+    { ...ingredient("merged", "Vitamin B3", ""), merged_into_id: "exact" },
+  ];
+  const aliases = [{ id: "alias", ingredient_id: "ni", alias: "Vitamin B3" }];
+  expect(
+    searchIngredients(rows, aliases, "dioxide titanium").map((i) => i.id),
+  ).toEqual(["ti"]);
+  expect(
+    searchIngredients(rows, aliases, "vitamin b3").map((i) => i.id),
+  ).toEqual(["exact", "ni", "prefix"]);
+  expect(
+    searchIngredients(rows, aliases, "b3 vitamin").map((i) => i.id),
+  ).toEqual(["exact", "prefix", "ni"]);
+  expect(
+    searchIngredients(rows, aliases, "niacinamide b3").map((i) => i.id),
+  ).toEqual(["ni"]);
+  expect(rows[0].inci_name).toBe("TITANIUM DIOXIDE");
 });

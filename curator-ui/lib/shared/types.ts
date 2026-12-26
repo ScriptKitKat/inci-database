@@ -37,6 +37,7 @@ export type FormulaItem = {
   is_optional: boolean;
 };
 export type Token = {
+  id: string;
   submission_id: string;
   position: number;
   raw_text: string;
@@ -177,8 +178,7 @@ export type Snapshot = {
   }[];
 };
 export type BrandChoice =
-  | { id: string; name?: never }
-  | { name: string; id?: never };
+  { id: string; name?: never } | { name: string; id?: never };
 export const rpcNames = [
   "create_brand",
   "update_brand",
@@ -211,6 +211,9 @@ export const rpcNames = [
   "upsert_function",
   "rename_function",
   "retry_submission_job",
+  "update_submission_token_text",
+  "rematch_submission_tokens",
+  "rematch_open_submissions",
   "add_submission_token",
   "delete_submission_token",
   "approve_submission",

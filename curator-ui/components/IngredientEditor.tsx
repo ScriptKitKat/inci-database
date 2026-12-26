@@ -1,4 +1,5 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
 import { useState } from "react";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import { sourceSupports } from "@/lib/shared/catalog";
@@ -69,22 +70,22 @@ export function IngredientEditor({
   return (
     <>
       <header className="toolbar">
-        <h1>{ingredient.inci_name}</h1>
+        <h1>{ingredientDisplayName(ingredient.inci_name)}</h1>
         <button onClick={() => setDrawer(true)}>AI Draft / Verify →</button>
       </header>
       {ingredient.merged_into_id && (
         <p className="notice">
           Merged into{" "}
-          {
+          {ingredientDisplayName(
             data.ingredients.find((i) => i.id === ingredient.merged_into_id)
-              ?.inci_name
-          }
+              ?.inci_name ?? "Unknown ingredient",
+          )}
           . This record is read-only.
         </p>
       )}
       {!ingredient.merged_into_id && (
         <>
-          <VerifyIngredient ingredient={ingredient} />
+          <VerifyIngredient data={data} ingredient={ingredient} />
           {ingredient.verified_at && (
             <details className="panel">
               <summary>Switch back to unverified</summary>
@@ -109,7 +110,7 @@ export function IngredientEditor({
       <DeleteRecord
         name="delete_ingredient"
         id={ingredient.id}
-        label={ingredient.inci_name}
+        label={ingredientDisplayName(ingredient.inci_name)}
         listHref="/ingredients"
         note="This permanently deletes the ingredient and its details. It is refused while the ingredient is used in a product formula or is a merge target; use Merge into instead."
       />

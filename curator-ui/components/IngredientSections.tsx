@@ -1,4 +1,5 @@
 "use client";
+import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { callRpc } from "@/app/actions";
@@ -324,9 +325,7 @@ function ProfileEditor({ ingredient, data }: Props) {
 
 function QuickFacts({ ingredient, data }: Props) {
   const rows = data.ingredient_notes
-    .filter(
-      (r) => r.ingredient_id === ingredient.id && r.kind === "quick_fact",
-    )
+    .filter((r) => r.ingredient_id === ingredient.id && r.kind === "quick_fact")
     .sort((a, b) => a.sort_order - b.sort_order);
   const fields = (row?: Note): Field[] => [
     {
@@ -679,8 +678,8 @@ function Pairings({ ingredient, data }: Props) {
       {rows.map((row) => (
         <details key={row.id}>
           <summary>
-            {row.kind.replaceAll("_", " ")} · {name(row)} · {row.message}{" "}
-            <SourceLink data={data} id={row.source_id} />
+            {row.kind.replaceAll("_", " ")} · {ingredientDisplayName(name(row))}{" "}
+            · {row.message} <SourceLink data={data} id={row.source_id} />
           </summary>
           <PairingForm ingredient={ingredient} data={data} row={row} />
           <RpcButton

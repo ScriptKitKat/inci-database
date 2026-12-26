@@ -1,7 +1,12 @@
 "use client";
 import { useId, useState } from "react";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
-import { searchIngredients } from "@/lib/shared/workspace";
+import {
+  ingredientDisplayName,
+  ingredientAliasGroups,
+  ingredientAliases,
+  searchIngredients,
+} from "@/lib/shared/workspace";
 export function IngredientPicker({
   data,
   value,
@@ -31,6 +36,7 @@ export function IngredientPicker({
   )
     .filter((i) => !eligible || eligible(i))
     .slice(0, 50);
+  const aliasGroups = ingredientAliasGroups(data.ingredient_aliases);
   const selected = data.ingredients.find((i) => i.id === value);
   return (
     <div
@@ -48,7 +54,7 @@ export function IngredientPicker({
         aria-activedescendant={
           open && rows[active] ? `${id}-${active}` : undefined
         }
-        value={open ? query : (selected?.inci_name ?? "")}
+        value={open ? query : ingredientDisplayName(selected?.inci_name ?? "")}
         placeholder={label}
         disabled={disabled}
         onFocus={() => {
@@ -102,7 +108,12 @@ export function IngredientPicker({
                 setOpen(false);
               }}
             >
-              {row.inci_name}
+              {ingredientDisplayName(row.inci_name)}
+              <small>
+                {ingredientAliases(aliasGroups.get(row.id) ?? [], row.id, query)
+                  .map((a) => ingredientDisplayName(a.alias))
+                  .join(" · ")}
+              </small>
               <small> · {row.verified_at ? "verified" : "unverified"}</small>
             </button>
           ))}
