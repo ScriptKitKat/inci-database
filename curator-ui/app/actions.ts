@@ -124,7 +124,7 @@ export async function autoVerifyCosing(
     client
       .from("ingredients")
       .select(
-        "id, inci_name, cosing_ref_no, verified_at, ingredient_sources(source_id)",
+        "id, inci_name, cosing_ref_no, cas_no, ec_no, verified_at, ingredient_sources(source_id)",
       )
       .is("merged_into_id", null)
       .order("id")
@@ -197,12 +197,40 @@ export async function autoVerifyCosing(
       continue;
     }
     try {
-      const record = await fetchCosingRecord(ref);
+      const { resolvedFromSubstanceRef, ...record } = await fetchCosingRecord(ref);
+      const currentName = normalizeIngredientQuery(ingredient.inci_name);
+      const matchesCanonical =
+        normalizeIngredientQuery(record.inciName) === currentName;
       if (
-        normalizeIngredientQuery(record.inciName) !==
-        normalizeIngredientQuery(ingredient.inci_name)
+        !matchesCanonical &&
+        !(
+          resolvedFromSubstanceRef &&
+          record.otherNames.some(
+            (name) => normalizeIngredientQuery(name) === currentName,
+          )
+        )
       )
         throw new Error("CosIng INCI name does not match");
+      const replaceSubstanceRef = Boolean(
+        resolvedFromSubstanceRef &&
+        ingredient.cosing_ref_no?.trim() === resolvedFromSubstanceRef &&
+        resolvedFromSubstanceRef !== record.substanceId,
+      );
+      if (
+        resolvedFromSubstanceRef &&
+        (!matchesCanonical || replaceSubstanceRef)
+      ) {
+        const { error: updateError } = await client.rpc("update_ingredient", {
+          p_id: ingredient.id,
+          p_inci_name: matchesCanonical ? ingredient.inci_name : record.inciName,
+          p_cosing_ref_no: replaceSubstanceRef
+            ? record.substanceId
+            : ingredient.cosing_ref_no,
+          p_cas_no: ingredient.cas_no,
+          p_ec_no: ingredient.ec_no,
+        });
+        if (updateError) throw new Error(updateError.message);
+      }
       record.otherNames = record.otherNames.filter(
         (name) =>
           ![...(canonicalNames.get(normalizeIngredientQuery(name)) ?? [])].some(
