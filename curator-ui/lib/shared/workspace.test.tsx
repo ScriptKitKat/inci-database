@@ -7,7 +7,10 @@ import {
   auditTouches,
   auditUndoState,
   brandPayload,
+  cachedCosingRef,
+  cosingRefFromText,
   cosingRefFromUrl,
+  ingredientCosingRef,
   failedSubmissions,
   processingSubmissions,
   formulaPayload,
@@ -283,6 +286,94 @@ it("CosIng URLs fill the reference and numeric references fill the details URL",
     url: "",
     ref: "CI 77891",
   });
+});
+it("CosIng references are read from reference text, cached lookups, and sources", () => {
+  const details = "https://ec.europa.eu/growth/tools-databases/cosing/details/";
+  expect(cosingRefFromText("CosIng: PEG-100 STEARATE · Reference 77453")).toBe(
+    "77453",
+  );
+  expect(cosingRefFromText("reference 77453")).toBe("77453");
+  expect(cosingRefFromText(`${details}77453`)).toBe("77453");
+  expect(cosingRefFromText("Reference unavailable")).toBeNull();
+  expect(cosingRefFromText("Reference 77453a")).toBeNull();
+  expect(cosingRefFromText("Preferred Reference")).toBeNull();
+  expect(cosingRefFromText("")).toBeNull();
+  expect(cosingRefFromText(null)).toBeNull();
+  const lookup = (
+    id: string,
+    name: string,
+    result: unknown,
+    created_at: string,
+  ): Audit => ({
+    id,
+    entity_type: "cosing_lookup",
+    entity_id: id,
+    action: "checked",
+    before: null,
+    after: { name, result },
+    actor: null,
+    reason: null,
+    created_at,
+    payload: {},
+  });
+  const peg = {
+    inci_name: "PEG-100 STEARATE",
+    ref_no: "77453",
+    url: `${details}77453`,
+  };
+  const audit = [lookup("l1", " peg-100 stearate ", peg, "2026-01-01")];
+  expect(cachedCosingRef(audit, "PEG-100 STEARATE")).toBe("77453");
+  expect(
+    cachedCosingRef(
+      [lookup("l1", "PEG-100 STEARATE", { url: `${details}77453` }, "2026-01-01")],
+      "PEG-100 STEARATE",
+    ),
+  ).toBe("77453");
+  expect(
+    cachedCosingRef(
+      [
+        lookup("l1", "PEG-100 STEARATE", peg, "2026-01-01"),
+        lookup("l2", "PEG-100 STEARATE", null, "2026-02-01"),
+      ],
+      "PEG-100 STEARATE",
+    ),
+  ).toBeNull();
+  expect(cachedCosingRef(audit, "Glycerin")).toBeNull();
+  expect(
+    cachedCosingRef(
+      [lookup("l1", "PEG-100 STEARATE", { ref_no: "unavailable" }, "2026-01-01")],
+      "PEG-100 STEARATE",
+    ),
+  ).toBeNull();
+  const data = fixture();
+  const target = {
+    ...ingredient("p", "PEG-100 STEARATE", "2026-01-01"),
+  };
+  data.audit_log = audit;
+  expect(ingredientCosingRef(target, data)).toBe("77453");
+  data.sources = [
+    {
+      id: "s1",
+      url: "https://supplier.test/spec",
+      title: "CosIng: PEG-100 STEARATE · Reference 11111",
+    },
+  ];
+  data.ingredient_sources = [
+    { ingredient_id: "p", source_id: "s1", supports: "existence" },
+  ];
+  expect(ingredientCosingRef(target, data)).toBe("11111");
+  data.sources = [{ id: "s1", url: `${details}22222`, title: null }];
+  expect(ingredientCosingRef(target, data)).toBe("22222");
+  data.ingredient_sources = [
+    { ingredient_id: "other", source_id: "s1", supports: "existence" },
+  ];
+  expect(ingredientCosingRef(target, data)).toBe("77453");
+  expect(
+    ingredientCosingRef({ ...target, cosing_ref_no: "33333" }, data),
+  ).toBe("33333");
+  expect(
+    ingredientCosingRef({ ...target, inci_name: "Glycerin" }, data),
+  ).toBeNull();
 });
 it("audit undo classification mirrors undo_audit_log_entry", () => {
   const entry = (id: string, overrides: Partial<Audit>): Audit => ({

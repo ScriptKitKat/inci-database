@@ -6,6 +6,7 @@ import type {
   Draft,
   Ingredient,
   Snapshot,
+  Source,
   Token,
 } from "./types";
 
@@ -220,6 +221,66 @@ export function syncCosingSource(
     ? { ref: change.ref, url: cosingDetailsUrl(ref) }
     : { ...current, ref: change.ref };
 }
+export function cosingRefFromText(text: string | null | undefined) {
+  if (!text) return null;
+  return (
+    cosingRefFromUrl(text) ??
+    /(?:^|[\s\u00b7])Reference\s+(\d+)(?!\w)/i.exec(text)?.[1] ??
+    null
+  );
+}
+function cachedCosingLookup(audit: Audit[], inciName: string) {
+  const name = inciName.trim().toLowerCase();
+  const lookup = audit
+    .filter(
+      (row) =>
+        row.entity_type === "cosing_lookup" &&
+        String(row.after?.name ?? "")
+          .trim()
+          .toLowerCase() === name,
+    )
+    .sort(
+      (a, b) =>
+        b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+    )[0];
+  const result = lookup?.after?.result;
+  return result && typeof result === "object" && !Array.isArray(result)
+    ? (result as Record<string, unknown>)
+    : null;
+}
+export function cachedCosingRef(audit: Audit[], inciName: string) {
+  const cached = cachedCosingLookup(audit, inciName);
+  if (!cached) return null;
+  const ref = String(cached.ref_no ?? "").trim();
+  if (/^\d+$/.test(ref)) return ref;
+  return typeof cached.url === "string" ? cosingRefFromUrl(cached.url) : null;
+}
+export function ingredientCosingRef(
+  ingredient: Pick<Ingredient, "id" | "inci_name" | "cosing_ref_no">,
+  data: {
+    sources: Pick<Source, "id" | "url" | "title">[];
+    ingredient_sources: Pick<
+      Snapshot["ingredient_sources"][number],
+      "ingredient_id" | "source_id"
+    >[];
+    audit_log: Audit[];
+  },
+) {
+  const stored = ingredient.cosing_ref_no?.trim();
+  if (stored) return stored;
+  const sourceIds = new Set(
+    data.ingredient_sources
+      .filter((link) => link.ingredient_id === ingredient.id)
+      .map((link) => link.source_id),
+  );
+  for (const source of data.sources) {
+    if (!sourceIds.has(source.id)) continue;
+    const ref = cosingRefFromUrl(source.url) ?? cosingRefFromText(source.title);
+    if (ref) return ref;
+  }
+  return cachedCosingRef(data.audit_log, ingredient.inci_name);
+}
+
 export const reversibleAuditActions = [
   "create",
   "update",

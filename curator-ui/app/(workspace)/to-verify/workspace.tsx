@@ -1,5 +1,8 @@
 "use client";
-import { ingredientDisplayName } from "@/lib/shared/workspace";
+import {
+  ingredientCosingRef,
+  ingredientDisplayName,
+} from "@/lib/shared/workspace";
 import { autoVerifyCosing } from "@/app/actions";
 import { useMutation } from "@/components/mutations";
 import Link from "next/link";
@@ -101,25 +104,28 @@ export function VerifyWorkspace({ data, id }: { data: Snapshot; id?: string }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((i) => (
-              <tr key={i.id}>
-                <td>
-                  <Link href={"/to-verify?id=" + i.id}>
-                    {ingredientDisplayName(i.inci_name)}
-                  </Link>
-                </td>
-                <td>
-                  {i.cosing_ref_no
-                    ? "Ref " + i.cosing_ref_no
-                    : "No CosIng reference"}
-                </td>
-                <td>{productCount(data, i.id)}</td>
-                <td>{new Date(i.created_at).toLocaleString()}</td>
-                <td>
-                  <Link href={"/to-verify?id=" + i.id}>Verify →</Link>
-                </td>
-              </tr>
-            ))}
+            {rows.map((i) => {
+              const cosingRef = ingredientCosingRef(i, data);
+              return (
+                <tr key={i.id}>
+                  <td>
+                    <Link href={"/to-verify?id=" + i.id}>
+                      {ingredientDisplayName(i.inci_name)}
+                    </Link>
+                  </td>
+                  <td>
+                    {cosingRef
+                      ? "Ref " + cosingRef
+                      : "No CosIng reference"}
+                  </td>
+                  <td>{productCount(data, i.id)}</td>
+                  <td>{new Date(i.created_at).toLocaleString()}</td>
+                  <td>
+                    <Link href={"/to-verify?id=" + i.id}>Verify →</Link>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       ) : (
