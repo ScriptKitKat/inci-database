@@ -73,20 +73,42 @@ async function searchRecords(
     .filter((row: Metadata | undefined): row is Metadata => Boolean(row));
 }
 
+type CosingStatus = "active" | "blank" | "inactive";
+
+function cosingStatus(metadata: Metadata): CosingStatus {
+  const value = metadata.status;
+  if (value == null) return "blank";
+  const values = Array.isArray(value) ? value : [value];
+  if (values.some((entry) => typeof entry !== "string")) return "inactive";
+  const statuses = (values as string[]).map((entry) => entry.trim()).filter(Boolean);
+  if (statuses.length === 0) return "blank";
+  return statuses.every((status) => status.toLowerCase() === "active")
+    ? "active"
+    : "inactive";
+}
+
+function preferExplicitlyActive<T>(
+  entries: T[],
+  statusOf: (entry: T) => CosingStatus,
+): T[] {
+  const explicit = entries.filter((entry) => statusOf(entry) === "active");
+  return explicit.length > 0 ? explicit : entries;
+}
+
 async function findActiveRecords(
   ref: string,
   itemType: "ingredient" | "substance",
 ): Promise<Metadata[]> {
   const records = await searchRecords([{ term: { substanceId: ref } }], "10");
-  return records.filter(
+  const matches = records.filter(
     (row) =>
       Array.isArray(row.substanceId) &&
       row.substanceId.map(String).includes(ref) &&
       Array.isArray(row.itemType) &&
       row.itemType.includes(itemType) &&
-      Array.isArray(row.status) &&
-      row.status.includes("Active"),
+      cosingStatus(row) !== "inactive",
   );
+  return preferExplicitlyActive(matches, cosingStatus);
 }
 
 function metadataValues(metadata: Metadata, key: string): string[] {
@@ -196,7 +218,15 @@ async function lookupExactCosingName(name: string): Promise<CosingRecord> {
           defaultOperator: "AND",
         },
       },
-      { term: { status: "Active" } },
+      {
+        bool: {
+          should: [
+            { term: { status: "Active" } },
+            { bool: { must_not: [{ exists: { field: "status" } }] } },
+          ],
+          minimum_should_match: 1,
+        },
+      },
     ],
     "100",
   );
@@ -204,7 +234,7 @@ async function lookupExactCosingName(name: string): Promise<CosingRecord> {
   const ingredients = new Map<string, Metadata>();
   const substances = new Map<string, Metadata>();
   for (const metadata of records) {
-    if (!metadataValues(metadata, "status").includes("Active")) continue;
+    if (cosingStatus(metadata) === "inactive") continue;
     const itemTypes = metadataValues(metadata, "itemType");
     if (!itemTypes.includes("ingredient") && !itemTypes.includes("substance"))
       continue;
@@ -213,16 +243,29 @@ async function lookupExactCosingName(name: string): Promise<CosingRecord> {
     const refs = metadataValues(metadata, "substanceId");
     if (refs.length !== 1 || !/^\d+$/.test(refs[0]))
       throw new Error("Invalid CosIng reference");
-    if (itemTypes.includes("ingredient")) ingredients.set(refs[0], metadata);
-    else if (itemTypes.includes("substance")) substances.set(refs[0], metadata);
+    const matches = itemTypes.includes("ingredient") ? ingredients : substances;
+    const existing = matches.get(refs[0]);
+    if (existing && cosingStatus(existing) === "active") continue;
+    matches.set(refs[0], metadata);
   }
-  if (ingredients.size === 1) {
-    const [ref, metadata] = [...ingredients][0];
+  const preferredIngredients = preferExplicitlyActive(
+    [...ingredients.values()],
+    cosingStatus,
+  );
+  const preferredSubstances = preferExplicitlyActive(
+    [...substances.values()],
+    cosingStatus,
+  );
+  if (preferredIngredients.length === 1) {
+    const metadata = preferredIngredients[0];
+    const ref = metadataValues(metadata, "substanceId")[0];
     return ingredientRecord(ref, metadata);
   }
-  if (ingredients.size === 0 && substances.size === 1) {
-    const [ref, metadata] = [...substances][0];
+  if (preferredIngredients.length === 0 && preferredSubstances.length === 1) {
+    const metadata = preferredSubstances[0];
+    const ref = metadataValues(metadata, "substanceId")[0];
     return resolveSubstanceRecord(ref, metadata);
   }
   throw new Error(noExactMatch);
 }
+
