@@ -171,7 +171,7 @@ export type Snapshot = {
     submission_id: string;
     storage_path: string;
     sort_order: number;
-    url?: string;
+    url?: string | null;
   }[];
   product_images: {
     id: string;

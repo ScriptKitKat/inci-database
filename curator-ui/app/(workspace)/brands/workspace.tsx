@@ -1,11 +1,17 @@
 "use client";
+import type { BrandDetailData } from "@/lib/shared/detail-data";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { DeleteRecord } from "@/components/DeleteRecord";
 import { RpcForm } from "@/components/mutations";
-import type { Snapshot } from "@/lib/shared/types";
+
 import Link from "next/link";
-import { BrandsList } from "./list";
-export function BrandsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
+export function BrandsWorkspace({
+  data,
+  id,
+}: {
+  data: BrandDetailData;
+  id: string;
+}) {
   const brand = data.brands.find((b) => b.id === id);
   if (brand)
     return (
@@ -52,5 +58,5 @@ export function BrandsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
         <ActivityTimeline data={data} entityId={brand.id} />
       </>
     );
-  return <BrandsList data={data} />;
+  return null;
 }

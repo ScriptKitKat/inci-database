@@ -126,3 +126,21 @@ it("shows the update error", async () => {
   );
 });
 
+it("keeps the ingredient detail visible after verification refreshes the record", () => {
+  const data = snapshot();
+  const view = render(<VerifyWorkspace data={data} id="niacinamide" />);
+  view.rerender(
+    <VerifyWorkspace
+      data={{
+        ...data,
+        ingredients: data.ingredients.map((row) => ({
+          ...row,
+          verified_at: "2026-01-02",
+        })),
+      }}
+      id="niacinamide"
+    />,
+  );
+  expect(screen.getByText("Verified ingredient")).toBeTruthy();
+  expect(nameInput().value).toBe("niacinamide");
+});

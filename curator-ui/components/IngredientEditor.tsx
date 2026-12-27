@@ -1,7 +1,8 @@
 "use client";
+import type { IngredientDetailData } from "@/lib/shared/detail-data";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import { useState } from "react";
-import type { Ingredient, Snapshot } from "@/lib/shared/types";
+import type { Ingredient } from "@/lib/shared/types";
 import { sourceSupports } from "@/lib/shared/catalog";
 import { RpcButton, RpcForm } from "./mutations";
 import {
@@ -19,7 +20,7 @@ function Sources({
   data,
 }: {
   ingredient: Ingredient;
-  data: Snapshot;
+  data: IngredientDetailData;
 }) {
   const url = (id: string) => data.sources.find((s) => s.id === id)?.url ?? "";
   const base = { p_ingredient_id: ingredient.id };
@@ -64,7 +65,7 @@ export function IngredientEditor({
   data,
 }: {
   ingredient: Ingredient;
-  data: Snapshot;
+  data: IngredientDetailData;
 }) {
   const [drawer, setDrawer] = useState(false);
   return (

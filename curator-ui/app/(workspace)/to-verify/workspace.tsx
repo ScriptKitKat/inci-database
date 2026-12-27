@@ -1,4 +1,5 @@
 "use client";
+import type { IngredientDetailData } from "@/lib/shared/detail-data";
 import {
   IngredientDrawer,
   IngredientReferences,
@@ -7,11 +8,10 @@ import {
 } from "@/components/IngredientDrawer";
 import { renameIngredient } from "@/app/actions";
 import { useMutation } from "@/components/mutations";
-import type { Ingredient, Snapshot } from "@/lib/shared/types";
+import type { Ingredient } from "@/lib/shared/types";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
-import { VerifyList } from "./list";
 function RenameIngredient({ ingredient }: { ingredient: Ingredient }) {
   const [name, setName] = useState(ingredient.inci_name);
   const [saveAlias, setSaveAlias] = useState(true);
@@ -58,7 +58,7 @@ function VerifyCard({
   open,
 }: {
   ingredient: Ingredient;
-  data: Snapshot;
+  data: IngredientDetailData;
   open: () => void;
 }) {
   return (
@@ -74,12 +74,15 @@ function VerifyCard({
     </section>
   );
 }
-export function VerifyWorkspace({ data, id }: { data: Snapshot; id?: string }) {
+export function VerifyWorkspace({
+  data,
+  id,
+}: {
+  data: IngredientDetailData;
+  id: string;
+}) {
   const [drawer, setDrawer] = useState<string | null>(null);
-  const rows = data.ingredients
-    .filter((i) => !i.verified_at && !i.merged_into_id)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const selected = rows.find((i) => i.id === id);
+  const selected = data.ingredients.find((ingredient) => ingredient.id === id);
   if (selected)
     return (
       <>
@@ -102,5 +105,5 @@ export function VerifyWorkspace({ data, id }: { data: Snapshot; id?: string }) {
         )}
       </>
     );
-  return <VerifyList data={data} />;
+  return null;
 }

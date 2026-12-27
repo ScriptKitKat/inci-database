@@ -1,8 +1,9 @@
 "use client";
+import type { DraftDetailData } from "@/lib/shared/detail-data";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import { useState } from "react";
 import { callRpc } from "@/app/actions";
-import type { Draft, ProposalItem, Snapshot } from "@/lib/shared/types";
+import type { Draft, ProposalItem } from "@/lib/shared/types";
 import {
   blankProposalItem,
   describeProposalItem,
@@ -31,7 +32,7 @@ function FieldInput({
   field: ProposalField;
   value: string;
   onChange: (value: string) => void;
-  data: Snapshot;
+  data: Omit<DraftDetailData, "ingredient_drafts">;
   ingredientId: string;
 }) {
   const label = `${field.label}${field.required ? "" : " (optional)"}`;
@@ -93,7 +94,13 @@ function FieldInput({
     </label>
   );
 }
-export function DraftEditor({ draft, data }: { draft: Draft; data: Snapshot }) {
+export function DraftEditor({
+  draft,
+  data,
+}: {
+  draft: Draft;
+  data: Omit<DraftDetailData, "ingredient_drafts">;
+}) {
   const [entries, setEntries] = useState(() =>
     draft.proposal.map((item, key) => ({ key, item })),
   );
