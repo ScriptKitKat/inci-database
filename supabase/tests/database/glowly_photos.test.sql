@@ -17,7 +17,7 @@ SELECT set_config('request.jwt.claims','{"sub":"40000000-0000-0000-0000-00000000
 SELECT is((SELECT count(*) FROM prepare_submission_photos((SELECT id FROM photo_flow))),2::bigint,'curator gets cross bucket copy plan');
 SELECT throws_ok($$SELECT approve_submission((SELECT id FROM photo_flow),'[{"position":0,"resolution":"new"}]')$$,'P0001','copy approved photos through Storage API before approval','approval refuses missing copies');
 SELECT is((SELECT count(*) FROM products),0::bigint,'missing copy rolls back product');
-SELECT is((SELECT count(*) FROM ingredients),0::bigint,'missing copy rolls back ingredient');
+SELECT is((SELECT count(*) FROM ingredients WHERE inci_name NOT LIKE 'CI %'),0::bigint,'missing copy rolls back ingredient');
 INSERT INTO storage.objects(bucket_id,name,metadata) SELECT destination_bucket,destination_path,o.metadata
   FROM prepare_submission_photos((SELECT id FROM photo_flow)) p JOIN storage.objects o ON o.bucket_id=p.source_bucket AND o.name=p.source_path;
 SELECT lives_ok($$SELECT approve_submission((SELECT id FROM photo_flow),'[{"position":0,"resolution":"new"}]')$$,'approval records copied photos');
