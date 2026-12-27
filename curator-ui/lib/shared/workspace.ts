@@ -26,6 +26,12 @@ export function ingredientDisplayName(name: string) {
         : word[0].toUpperCase() + word.slice(1),
     );
 }
+export function stripParentheticalAliases(name: string) {
+  return name
+    .replace(/\s*\([A-Za-z][A-Za-z\s.'-]*\)\s*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 export function normalizeIngredientQuery(value: string) {
   return value
     .normalize("NFKD")

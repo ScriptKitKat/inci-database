@@ -2,8 +2,30 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { fetchCosingRecord, searchCosingByName } from "./cosing";
+import { stripParentheticalAliases } from "@/lib/shared/workspace";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ["Brassica Campestris (Rapeseed) Sterols", "Brassica Campestris Sterols"],
+  ["Theobroma Cacao(Cocoa) Extract", "Theobroma Cacao Extract"],
+  [
+    "Melaleuca Alternifolia (Tea Tree) Leaf Oil",
+    "Melaleuca Alternifolia Leaf Oil",
+  ],
+  [
+    "Hypericum Perforatum (St. John's Wort) Extract",
+    "Hypericum Perforatum Extract",
+  ],
+  ["Sodium (C14-16) Olefin Sulfonate", "Sodium (C14-16) Olefin Sulfonate"],
+  ["Ethyl (4-methoxyphenyl) Acetate", "Ethyl (4-methoxyphenyl) Acetate"],
+  ["  Oryza  Sativa (Rice)  Bran Extract  ", "Oryza Sativa Bran Extract"],
+])(
+  "strips common names without removing chemical parentheses: %s",
+  (name, expected) => {
+    expect(stripParentheticalAliases(name)).toBe(expected);
+  },
+);
 
 it("fetches reference metadata, deduplicates enrichment, caches the API key and rejects missing records", async () => {
   const metadata = {
@@ -173,6 +195,100 @@ const camelliaMetadata = {
   itemType: ["ingredient"],
   status: ["Active"],
 };
+
+const brassicaName = "Brassica Campestris (Rapeseed) Sterols";
+const escapedBrassicaName = "Brassica Campestris \\(Rapeseed\\) Sterols";
+const brassicaMetadata = {
+  substanceId: ["55224"],
+  inciName: ["BRASSICA CAMPESTRIS STEROLS"],
+  itemType: ["ingredient"],
+  status: ["Active"],
+};
+
+it("retries a botanical name without its common name after the original has no exact match", async () => {
+  const requested = mockRecords({
+    [escapedBrassicaName]: [],
+    "Brassica Campestris Sterols": [{
+      ...brassicaMetadata,
+      inciUsaName: ["Brassica Campestris Sterols", "Brassica Campestris Sterols"],
+    }],
+  });
+  const record = await searchCosingByName(brassicaName);
+  expect(requested).toEqual([escapedBrassicaName, "Brassica Campestris Sterols"]);
+  expect(record.inciName).toBe("BRASSICA CAMPESTRIS STEROLS");
+  expect(record.otherNames).toEqual([brassicaName]);
+});
+
+it("prefers an exact original parenthetical name without retrying", async () => {
+  const requested = mockRecords({
+    [escapedBrassicaName]: [{ ...brassicaMetadata, inciName: [brassicaName] }],
+    "Brassica Campestris Sterols": [brassicaMetadata],
+  });
+  expect((await searchCosingByName(brassicaName)).inciName).toBe(brassicaName);
+  expect(requested).toEqual([escapedBrassicaName]);
+});
+
+it("resolves a stripped botanical name through a single-linked substance", async () => {
+  const requested = mockRecords({
+    "Brassica Campestris Sterols": [{
+      ...brassicaMetadata,
+      substanceId: ["55225"],
+      itemType: ["substance"],
+      identifiedIngredient: ["55224"],
+    }],
+    "55224": [brassicaMetadata],
+  });
+  const record = await searchCosingByName(brassicaName);
+  expect(requested).toEqual([
+    escapedBrassicaName,
+    "Brassica Campestris Sterols",
+    "55224",
+  ]);
+  expect(record).toEqual(
+    expect.objectContaining({
+      inciName: "BRASSICA CAMPESTRIS STEROLS",
+      resolvedFromSubstanceRef: "55225",
+      otherNames: [brassicaName],
+    }),
+  );
+});
+
+it("keeps the no-match error when the stripped botanical name also has no match", async () => {
+  const requested = mockRecords({});
+  await expect(searchCosingByName(brassicaName)).rejects.toThrow(noExactMatch);
+  expect(requested).toEqual([escapedBrassicaName, "Brassica Campestris Sterols"]);
+});
+
+it.each([
+  {
+    label: "network failure",
+    response: new Error("Network unavailable"),
+    message: "Network unavailable",
+  },
+  {
+    label: "HTTP failure",
+    response: { ok: false, status: 503 },
+    message: "CosIng lookup failed (503)",
+  },
+  {
+    label: "invalid response",
+    response: { ok: true, json: async () => ({}) },
+    message: "Invalid CosIng response",
+  },
+])(
+  "does not retry a parenthetical name after $label",
+  async ({ response, message }) => {
+    const fetcher = vi.fn(async (_url: unknown, options?: RequestInit) => {
+      if (!options?.body)
+        return { ok: true, json: async () => ({ euSearchApiKey: "test-key" }) };
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    vi.stubGlobal("fetch", fetcher);
+    await expect(searchCosingByName(brassicaName)).rejects.toThrow(message);
+    expect(fetcher.mock.calls.filter(([, options]) => options?.body)).toHaveLength(1);
+  },
+);
 
 async function requestQuery(call: unknown[]) {
   const options = call[1] as RequestInit;

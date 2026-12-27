@@ -7,6 +7,7 @@ import {
   cosingRefFromText,
   ingredientCosingRef,
   normalizeIngredientQuery,
+  stripParentheticalAliases,
 } from "@/lib/shared/workspace";
 import type { Audit, Source } from "@/lib/shared/types";
 import { revalidatePath } from "next/cache";
@@ -198,8 +199,14 @@ export async function autoVerifyCosing(
       const currentName = normalizeIngredientQuery(ingredient.inci_name);
       const matchesCanonical =
         normalizeIngredientQuery(record.inciName) === currentName;
+      const strippedName = stripParentheticalAliases(ingredient.inci_name);
+      const matchesParenthetical =
+        strippedName !== ingredient.inci_name.trim() &&
+        normalizeIngredientQuery(strippedName) ===
+          normalizeIngredientQuery(record.inciName);
       if (
         !matchesCanonical &&
+        !matchesParenthetical &&
         !(
           resolvedFromSubstanceRef &&
           record.otherNames.some(
@@ -213,10 +220,7 @@ export async function autoVerifyCosing(
         ingredient.cosing_ref_no?.trim() === resolvedFromSubstanceRef &&
         resolvedFromSubstanceRef !== record.substanceId,
       );
-      if (
-        resolvedFromSubstanceRef &&
-        (!matchesCanonical || replaceSubstanceRef)
-      ) {
+      if (!matchesCanonical || replaceSubstanceRef) {
         const { error: updateError } = await client.rpc("update_ingredient", {
           p_id: ingredient.id,
           p_inci_name: matchesCanonical ? ingredient.inci_name : record.inciName,
@@ -227,6 +231,15 @@ export async function autoVerifyCosing(
           p_ec_no: ingredient.ec_no,
         });
         if (updateError) throw new Error(updateError.message);
+      }
+      if (!matchesCanonical && matchesParenthetical) {
+        record.otherNames = [
+          ...new Set([...record.otherNames, ingredient.inci_name.trim()]),
+        ].filter(
+          (name) =>
+            normalizeIngredientQuery(name) !==
+            normalizeIngredientQuery(record.inciName),
+        );
       }
       record.otherNames = record.otherNames.filter(
         (name) =>

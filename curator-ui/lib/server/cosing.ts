@@ -1,5 +1,8 @@
 import "server-only";
-import { normalizeIngredientQuery } from "@/lib/shared/workspace";
+import {
+  normalizeIngredientQuery,
+  stripParentheticalAliases,
+} from "@/lib/shared/workspace";
 
 const configUrl =
   "https://ec.europa.eu/growth/tools-databases/cosing/assets/env-json-config.json";
@@ -163,7 +166,27 @@ async function resolveSubstanceRecord(
   return { ...record, resolvedFromSubstanceRef: ref };
 }
 
+const noExactMatch =
+  "No exact active CosIng match found; enter a CosIng reference or URL";
+
 export async function searchCosingByName(name: string): Promise<CosingRecord> {
+  try {
+    return await lookupExactCosingName(name);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== noExactMatch) throw error;
+    const strippedName = stripParentheticalAliases(name);
+    if (!strippedName || strippedName === name.trim()) throw error;
+    const record = await lookupExactCosingName(strippedName);
+    record.otherNames = [...new Set([...record.otherNames, name.trim()])].filter(
+      (alias) =>
+        normalizeIngredientQuery(alias) !==
+        normalizeIngredientQuery(record.inciName),
+    );
+    return record;
+  }
+}
+
+async function lookupExactCosingName(name: string): Promise<CosingRecord> {
   const records = await searchRecords(
     [
       {
@@ -201,7 +224,5 @@ export async function searchCosingByName(name: string): Promise<CosingRecord> {
     const [ref, metadata] = [...substances][0];
     return resolveSubstanceRecord(ref, metadata);
   }
-  throw new Error(
-    "No exact active CosIng match found; enter a CosIng reference or URL",
-  );
+  throw new Error(noExactMatch);
 }
