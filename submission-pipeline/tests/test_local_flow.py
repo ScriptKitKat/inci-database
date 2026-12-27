@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
+from postgrest.exceptions import APIError
 from supabase import create_client
 
-from submission_pipeline import config, db, llm
+from submission_pipeline import config, cosing, db, llm
 from submission_pipeline.stages import drafts, intake, purge, verify
 
 pytestmark = pytest.mark.skipif(
@@ -56,6 +57,32 @@ def wait_for_local_api(status):
 
 @pytest.fixture
 def local_clients(monkeypatch):
+    send = httpx.Client.send
+
+    def send_local(client, request, *args, **kwargs):
+        if request.url.host not in {"127.0.0.1", "localhost"}:
+            pytest.fail(f"local flow attempted external request to {request.url.host}")
+        return send(client, request, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "send", send_local)
+    monkeypatch.setenv("WEB_VERIFICATION_ENABLED", "false")
+    monkeypatch.setenv("PHOTO_VERIFICATION_ENABLED", "false")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    glycerin = {
+        "inciName": ["GLYCERIN"], "substanceId": ["34040"], "itemType": ["ingredient"],
+        "status": ["Active"], "casNo": ["56-81-5"], "ecNo": ["200-289-5"],
+        "functionName": ["HUMECTANT"],
+    }
+
+    def cosing_records(must, size=100):
+        query = must[0]
+        if query.get("term", {}).get("substanceId") == "34040":
+            return [glycerin]
+        if query.get("text", {}).get("query", "").strip().casefold() == "glycerin":
+            return [glycerin]
+        return []
+
+    monkeypatch.setattr(cosing, "search_records", cosing_records)
     result = subprocess.run(
         ["supabase", "status", "-o", "json"], cwd=ROOT, check=True, capture_output=True, text=True
     )
@@ -95,38 +122,48 @@ def test_local_submission_verification_and_review(local_clients, monkeypatch):
     }).execute().data
     product_id = None
     ingredient_id = None
-    public_paths = []
+    public_paths = [f"{submission_id}/{i}.jpg" for i in range(2)]
     try:
         assert intake.run()["ready"] == 1
-        assert service.table("submissions").select("status").eq("id", submission_id).single().execute().data["status"] == "ready"
-        assert service.table("ingredients").select("id").execute().data == []
+        submission = service.table("submissions").select("*").eq("id", submission_id).single().execute().data
+        assert submission["status"] == "ready"
+        assert submission["check_status"] == "flagged"
+        assert submission["checked_at"] is not None
+        assert submission["flags_acknowledged_at"] is None
+        assert any(flag["code"] == "too_few_tokens" and flag["severity"] == "high" for flag in submission["check_flags"])
+        token = service.table("submission_tokens").select("*").eq("submission_id", submission_id).single().execute().data
+        assert token["resolution"] == "new"
+        assert token["evidence"]["cosing_record"]["substanceId"] == "34040"
+        assert service.table("ingredients").select("id").ilike("inci_name", "Glycerin").execute().data == []
         copy_plan = curator.rpc("prepare_submission_photos", {"p_id": submission_id}).execute().data
-        for item in copy_plan:
-            response = httpx.post(
-                status["API_URL"] + "/storage/v1/object/copy",
-                headers={"Authorization": "Bearer " + status["SERVICE_ROLE_KEY"], "apikey": status["SERVICE_ROLE_KEY"]},
-                json={"bucketId": item["source_bucket"], "sourceKey": item["source_path"],
-                      "destinationBucket": item["destination_bucket"], "destinationKey": item["destination_path"]},
-            )
-            response.raise_for_status()
-            public_paths.append(item["destination_path"])
+        assert [item["destination_path"] for item in copy_plan] == public_paths
+        with pytest.raises(APIError, match="Acknowledge submission flags before approval"):
+            curator.rpc("approve_submission", {
+                "p_id": submission_id, "p_tokens": [{"position": 0, "resolution": "new"}],
+            }).execute()
+        curator.rpc("acknowledge_submission_flags", {"p_id": submission_id}).execute()
+        acknowledgement = service.table("submissions").select("flags_acknowledged_at,flags_acknowledged_by").eq("id", submission_id).single().execute().data
+        assert acknowledgement["flags_acknowledged_at"] is not None
+        assert acknowledgement["flags_acknowledged_by"] == user_id
         product_id = curator.rpc("approve_submission", {
             "p_id": submission_id, "p_tokens": [{"position": 0, "resolution": "new"}],
         }).execute().data
         ingredient = service.table("ingredients").select("*").eq("inci_name", "Glycerin").single().execute().data
         ingredient_id = ingredient["id"]
         assert ingredient["verified_at"] is None
+        assert ingredient["origin_submission_id"] == submission_id
         assert service.table("product_ingredients").select("is_optional").eq("ingredient_id", ingredient_id).single().execute().data["is_optional"] is True
-        assert service.table("ingredient_profiles").select("*").execute().data == []
+        assert service.table("ingredient_profiles").select("*").eq("ingredient_id", ingredient_id).execute().data == []
         assert len(service.table("product_images").select("*").eq("product_id", product_id).execute().data) == 2
         assert verify.run()["verified"] == 1
         ingredient = service.table("ingredients").select("*").eq("id", ingredient_id).single().execute().data
-        assert ingredient["inci_name"] == "GLYCERIN"
+        assert ingredient["inci_name"] == "Glycerin"
+        assert ingredient["cosing_ref_no"] == "34040"
         assert ingredient["verified_at"] is not None
         assert ingredient["verified_by"] is None
         proposal = [{"kind": "profile", "rating": "unrated", "summary": "Humectant", "source_url": f"https://ec.europa.eu/growth/tools-databases/cosing/details/{ingredient['cosing_ref_no']}"}]
         monkeypatch.setattr(llm, "propose_details", lambda *args: proposal)
-        assert drafts.run()["drafted"] == 1
+        assert drafts.run(ingredient_ids=[ingredient_id])["drafted"] == 1
         draft = service.table("ingredient_drafts").select("*").eq("ingredient_id", ingredient_id).single().execute().data
         assert draft["created_by"] is None
         assert draft["status"] == "pending"
@@ -147,6 +184,70 @@ def test_local_submission_verification_and_review(local_clients, monkeypatch):
         if ingredient_id:
             local_sql(f"DELETE FROM ingredients WHERE id='{uuid.UUID(ingredient_id)}';")
         local_sql(f"DELETE FROM submissions WHERE id='{uuid.UUID(submission_id)}';")
+        local_sql(f"DELETE FROM brands WHERE name='{brand}';")
+
+
+def test_local_clean_submission_auto_approves_catalog_and_cosing_matches(local_clients):
+    service, curator, user_id, status = local_clients
+    assert config.settings().web_verification_enabled is False
+    assert config.settings().photo_verification_enabled is False
+    assert config.settings().anthropic_api_key == ""
+    suffix = uuid.uuid4().hex
+    brand = f"Auto {suffix}"
+    names = [f"Local Base {suffix}", f"Local Emollient {suffix}"]
+    alias = f"Local Softener {suffix}"
+    ingredient_ids = []
+    submission_id = None
+    try:
+        for name in names:
+            ingredient_ids.append(curator.rpc("create_ingredient", {"p_inci_name": name}).execute().data)
+        curator.rpc("add_ingredient_alias", {"p_ingredient_id": ingredient_ids[1], "p_alias": alias}).execute()
+        submission_id = curator.rpc("submit_submission", {
+            "p_brand_name": brand, "p_product_name": "Auto cream",
+            "p_raw_ingredient_text": f"{names[0]}, {alias}, Glycerin",
+        }).execute().data
+        assert intake.run() == {"ready": 1, "failed": 0, "duplicate_suggestions": 0}
+        submission = service.table("submissions").select("*").eq("id", submission_id).single().execute().data
+        assert submission["status"] == "approved"
+        assert submission["check_status"] == "clean"
+        assert submission["check_flags"] == []
+        assert submission["checked_at"] is not None
+        assert submission["flags_acknowledged_at"] is None
+        assert submission["reviewed_by"] is None
+        tokens = service.table("submission_tokens").select("*").eq("submission_id", submission_id).order("position").execute().data
+        assert [token["resolution"] for token in tokens] == ["matched"] * 3
+        assert [token["suggestion_source"] for token in tokens[:2]] == ["exact", "alias"]
+        assert [token["ingredient_id"] for token in tokens[:2]] == ingredient_ids
+        ingredient_ids.append(tokens[2]["ingredient_id"])
+        ingredient = service.table("ingredients").select("*").eq("id", ingredient_ids[2]).single().execute().data
+        assert ingredient["inci_name"] == "GLYCERIN"
+        assert ingredient["cosing_ref_no"] == "34040"
+        assert ingredient["cas_no"] == "56-81-5"
+        assert ingredient["verified_at"] is not None
+        assert ingredient["verified_by"] is None
+        assert ingredient["origin_submission_id"] == submission_id
+        sources = service.table("ingredient_sources").select("sources(url)").eq("ingredient_id", ingredient["id"]).eq("supports", "existence").execute().data
+        assert {source["sources"]["url"] for source in sources} == {f"{cosing.COSING_ROOT}/details/34040"}
+        formula = service.table("product_formulas").select("*").eq("submission_id", submission_id).single().execute().data
+        assert formula["product_id"] == submission["product_id"]
+        assert formula["is_current"] is True
+        items = service.table("product_ingredients").select("ingredient_id,position").eq("formula_id", formula["id"]).order("position").execute().data
+        assert [item["ingredient_id"] for item in items] == ingredient_ids
+        audit = service.table("audit_log").select("after,actor").eq("entity_id", submission_id).eq("action", "auto_approved").execute().data
+        assert len(audit) == 1
+        assert audit[0]["after"]["product_id"] == submission["product_id"]
+        assert audit[0]["actor"] is None
+    finally:
+        if submission_id:
+            submission = service.table("submissions").select("product_id").eq("id", submission_id).single().execute().data
+            if submission["product_id"]:
+                local_sql(f"DELETE FROM products WHERE id='{uuid.UUID(submission['product_id'])}';")
+            for ingredient in service.table("ingredients").select("id").eq("origin_submission_id", submission_id).execute().data:
+                if ingredient["id"] not in ingredient_ids:
+                    ingredient_ids.append(ingredient["id"])
+            local_sql(f"DELETE FROM submissions WHERE id='{uuid.UUID(submission_id)}';")
+        for ingredient_id in ingredient_ids:
+            local_sql(f"DELETE FROM ingredients WHERE id='{uuid.UUID(ingredient_id)}';")
         local_sql(f"DELETE FROM brands WHERE name='{brand}';")
 
 

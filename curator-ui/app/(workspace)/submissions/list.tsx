@@ -154,7 +154,7 @@ function SubmissionTable({ rows }: { rows: Submission[] }) {
             <td>{s.brand_name}</td>
             <td>{new Date(s.created_at).toLocaleString()}</td>
             <td>
-              <span className="chip">{s.status}</span>
+              <span className="chip">{s.check_status === "flagged" ? "Flagged" : s.status}</span>
             </td>
             <td>
               <Link href={`/submissions?id=${s.id}`}>Review →</Link>
@@ -173,7 +173,10 @@ export function SubmissionsList({
   const [view, setView] = useState<"review" | "history">("review");
   const [historyStatus, setHistoryStatus] = useState<HistoryStatus>("approved");
   const worker = useMutation();
-  const ready = submissionRows(data, "ready");
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const ready = submissionRows(data, "ready").sort((a, b) =>
+    Number(b.check_status === "flagged") - Number(a.check_status === "flagged"),
+  );
   return (
     <>
       <header className="toolbar">
@@ -216,7 +219,11 @@ export function SubmissionsList({
         <>
           <FailedJobs data={data} mutation={worker} />
           <ProcessingJobs data={data} />
-          <SubmissionTable rows={ready} />
+          <label className="check">
+            <input type="checkbox" checked={flaggedOnly} onChange={(event) => setFlaggedOnly(event.target.checked)} />
+            Flagged
+          </label>
+          <SubmissionTable rows={flaggedOnly ? ready.filter((row) => row.check_status === "flagged") : ready} />
         </>
       ) : (
         <>

@@ -22,6 +22,10 @@ vi.mock("@/app/actions", () => ({
   retryAndRunWorker: vi.fn(),
   runWorker: vi.fn(),
 }));
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => navigation,
+}));
 const saveDraft = vi.fn<
   (
     url: string,
@@ -32,6 +36,7 @@ beforeEach(() => {
   window.localStorage.clear();
   vi.stubGlobal("fetch", saveDraft);
   saveDraft.mockClear();
+  navigation.refresh.mockClear();
   vi.mocked(approveSubmissionDraft)
     .mockReset()
     .mockResolvedValue({ data: null });
@@ -476,10 +481,27 @@ it("flushes on unmount alone and Save draft saves without approval", async () =>
   await waitFor(() => expect(screen.queryByText("Unsaved edits")).toBeNull());
   fireEvent(window, new Event("pagehide"));
   expect(saveDraft).toHaveBeenCalledTimes(1);
+  expect(navigation.refresh).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "Delete Water" }));
   first.unmount();
   await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2));
   expect(approveSubmissionDraft).not.toHaveBeenCalled();
+});
+
+it("refreshes server verification only after a successful draft save", async () => {
+  saveDraft.mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ data: null, error: "Could not save draft" }),
+  });
+  render(<SubmissionsWorkspace data={submissionFixture()} id="submission" />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Retinol" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.getByText("Could not save draft")).toBeTruthy());
+  expect(navigation.refresh).not.toHaveBeenCalled();
+  expect(screen.getByText("Unsaved edits")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.queryByText("Unsaved edits")).toBeNull());
+  expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });
 
 it("renders unavailable photos without broken images and still approves a submission", async () => {

@@ -3,6 +3,7 @@ import unicodedata
 from functools import lru_cache
 from typing import Any
 
+import httpx
 from supabase import Client, create_client
 
 from .config import settings
@@ -27,11 +28,63 @@ def claim_jobs() -> list[dict[str, Any]]:
     }) or []
 
 
-def finish_job(row: dict[str, Any], tokens: list[dict[str, Any]], duplicate: str | None) -> None:
-    rpc("finish_submission_job", {
-        "p_id": row["id"], "p_locked_at": row["job"]["locked_at"],
-        "p_tokens": tokens, "p_duplicate_product_id": duplicate,
-    })
+def finish_job(
+    row: dict[str, Any],
+    tokens: list[dict[str, Any]],
+    duplicate: str | None,
+    flags: list[dict[str, Any]],
+) -> None:
+    photos = (
+        client()
+        .table("submission_photos")
+        .select("storage_path,sort_order")
+        .eq("submission_id", row["id"])
+        .execute()
+        .data
+        or []
+    )
+    if not flags:
+        for photo in photos:
+            destination = f"{row['id']}/{photo['sort_order']}.jpg"
+            config = settings()
+            response = httpx.post(
+                f"{config.supabase_url}/storage/v1/object/copy",
+                headers={
+                    "apikey": config.supabase_service_role_key,
+                    "Authorization": f"Bearer {config.supabase_service_role_key}",
+                },
+                json={
+                    "bucketId": "product-submission-photos",
+                    "sourceKey": photo["storage_path"],
+                    "destinationBucket": "product-images",
+                    "destinationKey": destination,
+                },
+                timeout=30,
+            )
+            if response.status_code != 409:
+                response.raise_for_status()
+    rpc(
+        "complete_submission_verification",
+        {
+            "p_id": row["id"],
+            "p_locked_at": row["job"]["locked_at"],
+            "p_tokens": tokens,
+            "p_duplicate_product_id": duplicate,
+            "p_flags": flags,
+        },
+    )
+
+
+def submission_photo_urls(submission_id: str) -> list[str]:
+    photos = client().table("submission_photos").select("storage_path").eq(
+        "submission_id", submission_id
+    ).execute().data or []
+    if not photos:
+        return []
+    signed = client().storage.from_("product-submission-photos").create_signed_urls(
+        [photo["storage_path"] for photo in photos], 300
+    )
+    return [photo["signedUrl"] for photo in signed if not photo.get("error") and photo.get("signedUrl")]
 
 
 def fail_job(row: dict[str, Any], error: str) -> None:

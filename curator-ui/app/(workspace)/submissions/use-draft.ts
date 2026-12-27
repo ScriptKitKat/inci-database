@@ -2,9 +2,11 @@
 import { approveSubmissionDraft } from "@/app/actions";
 import { createSubmissionDraft } from "@/lib/shared/submission-draft/controller";
 import type { SubmissionDraft } from "@/lib/shared/submission-draft/payload";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 export function useSubmissionDraft(id: string, initial: SubmissionDraft) {
+  const router = useRouter();
   const [controller] = useState(() =>
     createSubmissionDraft(id, initial, async (batch, approve) => {
       if (approve) return approveSubmissionDraft(id, batch);
@@ -20,6 +22,7 @@ export function useSubmissionDraft(id: string, initial: SubmissionDraft) {
       if (response.redirected)
         return { error: "Sign in again to save your draft" };
       const result = await response.json();
+      if (response.ok && !result.error) router.refresh();
       return response.ok
         ? result
         : { error: result.error ?? "Could not save draft" };

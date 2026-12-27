@@ -26,6 +26,7 @@ export const sectionTables = {
     "submissions",
   ],
   "to-verify": [
+    "submissions",
     "ingredients",
     "product_ingredients",
     "product_formulas",

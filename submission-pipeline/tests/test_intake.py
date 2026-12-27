@@ -20,17 +20,19 @@ def test_numeric_commas_and_names_remain_unchanged():
 def test_finishes_ready_with_duplicate_suggestion(monkeypatch):
     row = {"id": "submission", "job": {"locked_at": "lease"}, "raw_ingredient_text": "Water,Glycerin"}
     monkeypatch.setattr(db, "claim_jobs", lambda: [row])
+    monkeypatch.setattr(intake.check, "run", lambda *args: [])
     monkeypatch.setattr(matching, "suggest", lambda token, index: {"position": index, "raw_text": token.raw_text})
     monkeypatch.setattr(db, "duplicate_formula", lambda row, tokens: "product")
     finished = []
     monkeypatch.setattr(db, "finish_job", lambda *args: finished.append(args))
     assert intake.run() == {"ready": 1, "failed": 0, "duplicate_suggestions": 1}
-    assert finished == [(row, [{"position": 0, "raw_text": "Water"}, {"position": 1, "raw_text": "Glycerin"}], "product")]
+    assert finished == [(row, [{"position": 0, "raw_text": "Water"}, {"position": 1, "raw_text": "Glycerin"}], "product", [])]
 
 
 def test_failed_finish_releases_only_its_claim(monkeypatch):
     row = {"id": "submission", "job": {"locked_at": "lease"}, "raw_ingredient_text": "Water"}
     monkeypatch.setattr(db, "claim_jobs", lambda: [row])
+    monkeypatch.setattr(intake.check, "run", lambda *args: [])
     monkeypatch.setattr(matching, "suggest", lambda token, index: {})
     monkeypatch.setattr(db, "duplicate_formula", lambda row, tokens: None)
 

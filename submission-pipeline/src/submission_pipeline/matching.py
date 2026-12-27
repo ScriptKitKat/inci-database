@@ -19,13 +19,17 @@ def suggest(token: LabelToken, position: int) -> dict[str, Any]:
     if unambiguous and top["match_source"] in {"exact", "alias"}:
         result.update(
             suggested_ingredient_id=top["ingredient_id"],
-            suggestion_source=top["match_source"], confidence=top["confidence"],
+            suggestion_source=top["match_source"],
+            confidence=top["confidence"],
         )
         evidence["source"] = {
-            "name": "catalog", "ingredient_id": top["ingredient_id"],
+            "name": "catalog",
+            "ingredient_id": top["ingredient_id"],
             "url": f"{settings().supabase_url}/rest/v1/ingredients?id=eq.{top['ingredient_id']}",
         }
     else:
+        if top:
+            evidence["catalog_match_source"] = top["match_source"]
         match = None
         try:
             match = cosing.cached_lookup(token.raw_text)
@@ -34,7 +38,18 @@ def suggest(token: LabelToken, position: int) -> dict[str, Any]:
             logger.exception("CosIng lookup unavailable for %s", token.raw_text)
             evidence["cosing"] = {"checked": False}
         if match:
+            try:
+                record = cosing.lookup_reference(match["ref_no"])
+                if record["inciName"].strip().casefold() != match["inci_name"].strip().casefold():
+                    raise ValueError("CosIng identity changed")
+                evidence["cosing_record"] = record
+            except Exception:
+                logger.exception("CosIng metadata unavailable for %s", token.raw_text)
+        if match:
             evidence["source"] = {"name": "CosIng", "url": match["url"]}
+        if evidence.get("cosing_record"):
+            result["evidence"] = evidence
+            return result
         pick = None
         try:
             pick = llm.pick_ingredient(token.raw_text, candidates)
@@ -44,7 +59,8 @@ def suggest(token: LabelToken, position: int) -> dict[str, Any]:
         if pick:
             result.update(
                 suggested_ingredient_id=pick["ingredient_id"],
-                suggestion_source="llm", confidence=pick["confidence"],
+                suggestion_source="llm",
+                confidence=pick["confidence"],
             )
             evidence["suggestion"] = {
                 "name": "LLM catalog pick",
