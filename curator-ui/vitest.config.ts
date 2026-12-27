@@ -11,7 +11,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "ui",
-          environment: "jsdom",
+          environment: "./test/jsdom.ts",
           exclude: [...configDefaults.exclude, "middleware.test.ts"],
         },
       },
