@@ -334,7 +334,15 @@ it("finds a case-insensitive exact active ingredient and deduplicates its ref", 
             defaultOperator: "AND",
           },
         },
-        { term: { status: "Active" } },
+        {
+          bool: {
+            should: [
+              { term: { status: "Active" } },
+              { bool: { must_not: [{ exists: { field: "status" } }] } },
+            ],
+            minimum_should_match: 1,
+          },
+        },
       ],
     },
   });
@@ -390,4 +398,102 @@ it("escapes the name query and resolves a unique exact substance to its ingredie
     otherNames: ["octinoxate", "2-Ethylhexyl 4-methoxycinnamate", substanceName],
   });
   expect(requested).toEqual([escapedName, "33886"]);
+});
+
+const teaTreeMetadata = {
+  substanceId: ["102660"],
+  inciName: ["MELALEUCA ALTERNIFOLIA LEAF OIL"],
+  itemType: ["ingredient"],
+  status: [],
+  casNo: ["68647-73-4"],
+  officialJournalPublication: ["Y"],
+};
+
+it.each([{ status: [] }, { status: null }, { status: undefined }, { status: [""] }, { status: ["active"] }])(
+  "accepts a blank or missing status as active for a reference lookup: $status",
+  async ({ status }) => {
+    mockRecords({ "102660": [{ ...teaTreeMetadata, status }] });
+    await expect(fetchCosingRecord("102660")).resolves.toEqual({
+      substanceId: "102660",
+      inciName: "MELALEUCA ALTERNIFOLIA LEAF OIL",
+      casNo: "68647-73-4",
+      ecNo: null,
+      functionName: [],
+      otherNames: [],
+    });
+  },
+);
+
+it("accepts a blank status ingredient for a name lookup", async () => {
+  mockRecords({
+    "MELALEUCA ALTERNIFOLIA LEAF OIL": [
+      teaTreeMetadata,
+      {
+        ...teaTreeMetadata,
+        substanceId: ["96664"],
+        inciName: ["MELALEUCA ALTERNIFOLIA FLOWER/LEAF/STEM OIL"],
+        status: ["Active"],
+      },
+    ],
+  });
+  await expect(
+    searchCosingByName("MELALEUCA ALTERNIFOLIA LEAF OIL"),
+  ).resolves.toEqual(
+    expect.objectContaining({
+      substanceId: "102660",
+      inciName: "MELALEUCA ALTERNIFOLIA LEAF OIL",
+    }),
+  );
+});
+
+it.each([{ status: ["Not Active"] }, { status: ["Inactive"] }, { status: ["Deleted"] }])(
+  "still rejects an explicitly inactive status for reference and name lookups: $status",
+  async ({ status }) => {
+    mockRecords({
+      "102660": [{ ...teaTreeMetadata, status }],
+      "MELALEUCA ALTERNIFOLIA LEAF OIL": [{ ...teaTreeMetadata, status }],
+    });
+    await expect(fetchCosingRecord("102660")).rejects.toThrow(
+      "Active CosIng ingredient not found uniquely",
+    );
+    await expect(
+      searchCosingByName("MELALEUCA ALTERNIFOLIA LEAF OIL"),
+    ).rejects.toThrow(noExactMatch);
+  },
+);
+
+it("prefers the explicitly active match when a blank-status match shares the name", async () => {
+  mockRecords({
+    "MELALEUCA ALTERNIFOLIA LEAF OIL": [
+      teaTreeMetadata,
+      { ...teaTreeMetadata, substanceId: ["102661"], status: ["Active"] },
+    ],
+  });
+  await expect(
+    searchCosingByName("MELALEUCA ALTERNIFOLIA LEAF OIL"),
+  ).resolves.toEqual(expect.objectContaining({ substanceId: "102661" }));
+});
+
+it("prefers the explicitly active record when a reference returns active and blank-status rows", async () => {
+  mockRecords({
+    "102660": [
+      { ...teaTreeMetadata, casNo: [] },
+      { ...teaTreeMetadata, status: ["Active"] },
+    ],
+  });
+  await expect(fetchCosingRecord("102660")).resolves.toEqual(
+    expect.objectContaining({ substanceId: "102660", casNo: "68647-73-4" }),
+  );
+});
+
+it("keeps distinct blank-status matches ambiguous for a name lookup", async () => {
+  mockRecords({
+    "MELALEUCA ALTERNIFOLIA LEAF OIL": [
+      teaTreeMetadata,
+      { ...teaTreeMetadata, substanceId: ["102661"] },
+    ],
+  });
+  await expect(
+    searchCosingByName("MELALEUCA ALTERNIFOLIA LEAF OIL"),
+  ).rejects.toThrow(noExactMatch);
 });
