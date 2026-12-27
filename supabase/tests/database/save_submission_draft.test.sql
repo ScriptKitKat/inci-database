@@ -20,6 +20,7 @@ SELECT lives_ok($$SELECT save_submission_draft('86000000-0000-0000-0000-00000000
 SELECT results_eq($$SELECT raw_text,position,resolution FROM submission_tokens WHERE submission_id='86000000-0000-0000-0000-000000000001' ORDER BY position$$,
  $$VALUES ('Glycerin edited',0,'new'),('Water',1,'new'),('Added',2,'junk')$$,'reorders edits deletes and adds with contiguous positions');
 SELECT is((SELECT evidence FROM submission_tokens WHERE id='87000000-0000-0000-0000-000000000001'),'{"source":"label","is_optional":true}'::jsonb,'preserves evidence and optional flag');
+SELECT acknowledge_submission_flags('86000000-0000-0000-0000-000000000001');
 SELECT is((SELECT curator_draft->>'productName' FROM submissions WHERE id='86000000-0000-0000-0000-000000000001'),'Edited cream','persists identity without changing the product before approval');
 SELECT save_submission_draft('86000000-0000-0000-0000-000000000001','88000000-0000-0000-0000-000000000001',1,(SELECT draft FROM draft_payload));
 SELECT save_submission_draft('86000000-0000-0000-0000-000000000001','88000000-0000-0000-0000-000000000001',0,(SELECT draft FROM draft_payload));

@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_service_role_key: str
     anthropic_api_key: str | None = None
+    web_verification_enabled: bool = True
+    photo_verification_enabled: bool = False
     model: str = "claude-sonnet-4-6"
     claim_limit: int = Field(default=25, ge=1, le=100)
     max_attempts: int = Field(default=3, ge=1)

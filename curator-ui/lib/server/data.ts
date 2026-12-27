@@ -23,6 +23,7 @@ const columns = {
   brands: ["id", "name", "website"],
   products: ["id", "brand_id", "name", "barcode"],
   ingredients: [
+    "origin_submission_id",
     "id",
     "inci_name",
     "cosing_ref_no",
@@ -50,6 +51,11 @@ const columns = {
     "is_optional",
   ],
   submissions: [
+    "check_status",
+    "check_flags",
+    "checked_at",
+    "flags_acknowledged_at",
+    "flags_acknowledged_by",
     "curator_draft",
     "id",
     "brand_name",

@@ -48,6 +48,7 @@ export function VerifyList({ data }: { data: SectionData<"to-verify"> }) {
               <th>Ingredient</th>
               <th>CosIng</th>
               <th>Products</th>
+              <th>Submission</th>
               <th>Created</th>
               <th>Action</th>
             </tr>
@@ -66,6 +67,15 @@ export function VerifyList({ data }: { data: SectionData<"to-verify"> }) {
                     {cosingRef ? "Ref " + cosingRef : "No CosIng reference"}
                   </td>
                   <td>{productCount(data, i.id)}</td>
+                  <td>
+                    {data.submissions
+                      .filter((submission) => submission.id === i.origin_submission_id)
+                      .map((submission) => (
+                        <Link key={submission.id} href={`/submissions?id=${submission.id}`}>
+                          {submission.brand_name} · {submission.product_name}
+                        </Link>
+                      ))}
+                  </td>
                   <td>{new Date(i.created_at).toLocaleString()}</td>
                   <td>
                     <Link href={"/to-verify?id=" + i.id}>Verify →</Link>

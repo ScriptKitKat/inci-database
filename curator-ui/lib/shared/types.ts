@@ -6,6 +6,7 @@ export type Product = {
   barcode: string | null;
 };
 export type Ingredient = {
+  origin_submission_id?: string | null;
   id: string;
   inci_name: string;
   cosing_ref_no: string | null;
@@ -46,7 +47,18 @@ export type Token = {
   resolution: string;
   evidence: { is_optional?: boolean } | null;
 };
+export type SubmissionFlag = {
+  code: string;
+  severity: "high" | "medium" | "low";
+  message: string;
+  token_positions: number[];
+};
 export type Submission = {
+  check_status?: "unchecked" | "clean" | "flagged";
+  check_flags?: SubmissionFlag[];
+  checked_at?: string | null;
+  flags_acknowledged_at?: string | null;
+  flags_acknowledged_by?: string | null;
   curator_draft?: Omit<
     import("./submission-draft/payload").SubmissionDraft,
     "tokens"
@@ -218,6 +230,8 @@ export const rpcNames = [
   "rematch_submission_tokens",
   "rematch_open_submissions",
   "decide_submission",
+  "acknowledge_submission_flags",
+  "recheck_submission",
   "publish_ingredient_draft",
   "discard_ingredient_draft",
   "undo_audit_log_entry",

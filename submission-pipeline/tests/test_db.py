@@ -1,13 +1,31 @@
 from submission_pipeline import db
 
 
+class EmptyPhotosClient:
+    def table(self, name):
+        return self
+
+    def select(self, columns):
+        return self
+
+    def eq(self, column, value):
+        return self
+
+    def execute(self):
+        return self
+
+    data = []
+
+
 def test_worker_claim_and_finish_use_fencing_token(monkeypatch):
     calls = []
     monkeypatch.setattr(db, "rpc", lambda name, params: calls.append((name, params)) or [])
+    monkeypatch.setattr(db, "client", lambda: EmptyPhotosClient())
     db.claim_jobs()
-    db.finish_job({"id": "submission", "job": {"locked_at": "claim-time"}}, [{"position": 0, "raw_text": "Water"}], None)
+    db.finish_job({"id": "submission", "job": {"locked_at": "claim-time"}}, [{"position": 0, "raw_text": "Water"}], None, [])
     assert calls[0] == ("claim_submission_jobs", {"p_limit": 25, "p_stale_minutes": 30, "p_max_attempts": 3})
-    assert calls[1][0] == "finish_submission_job"
+    assert calls[1][0] == "complete_submission_verification"
+    assert calls[1][1]["p_flags"] == []
     assert calls[1][1]["p_locked_at"] == "claim-time"
     assert "resolution" not in calls[1][1]["p_tokens"][0]
 

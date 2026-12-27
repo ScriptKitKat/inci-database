@@ -298,7 +298,7 @@ function SubmissionReview({
   const suggestedDuplicate = typeof duplicate === "string" ? duplicate : null;
   const decidable = ["ready", "pending"].includes(submission.status);
   const approvable =
-    !duplicateNames.length &&
+    !(submission.check_status === "flagged" && !submission.flags_acknowledged_at) &&
     !!brand &&
     !!productName.trim() &&
     tokens.length > 0 &&
@@ -347,6 +347,27 @@ function SubmissionReview({
         <p role="alert" className="feedback error">
           {draft.error}
         </p>
+      )}
+      {!!submission.check_flags?.length && (
+        <section className="panel" aria-label="Verification flags">
+          <h2>Verification flags</h2>
+          {submission.check_flags.map((flag, index) => (
+            <p key={index}>
+              <span className="chip">{flag.severity}</span> {flag.message}
+            </p>
+          ))}
+          {editable && !submission.flags_acknowledged_at && (
+            <button
+              disabled={tokenMutation.pending || draft.dirty || draft.saving}
+              onClick={() => tokenMutation.run(() =>
+                callRpc("acknowledge_submission_flags", { p_id: submission.id }),
+              )}
+            >
+              Acknowledge flags
+            </button>
+          )}
+          {submission.flags_acknowledged_at && <p>Flags acknowledged.</p>}
+        </section>
       )}
       {suggestedDuplicate && (
         <p className="notice">
@@ -560,6 +581,13 @@ function SubmissionReview({
                       )}
                     </td>
                     <td>
+                      {submission.check_flags
+                        ?.filter((flag) => flag.token_positions.includes(index))
+                        .map((flag, flagIndex) => (
+                          <p key={flagIndex}>
+                            <span className="chip">{flag.severity}</span> {flag.message}
+                          </p>
+                        ))}
                       <select
                         aria-label={`Resolution for ${token.raw_text}`}
                         value={token.resolution}
