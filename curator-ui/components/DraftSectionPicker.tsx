@@ -1,5 +1,4 @@
 "use client";
-import type { Snapshot } from "@/lib/shared/types";
 import {
   draftSectionLabels,
   draftSections,
@@ -15,7 +14,7 @@ export function DraftSectionPicker({
 }: {
   value: DraftSection[];
   onChange: (sections: DraftSection[]) => void;
-  data: Snapshot;
+  data: Parameters<typeof missingDraftSections>[1];
   ingredientId?: string;
 }) {
   const toggle = (section: DraftSection) =>

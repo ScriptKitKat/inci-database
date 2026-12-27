@@ -1,69 +1,191 @@
+import {
+  sectionTables,
+  type Section,
+  type SectionData,
+} from "@/lib/shared/section-data";
+import type { Snapshot } from "@/lib/shared/types";
 import "server-only";
 import { requireCurator } from "./session";
-import type { Snapshot } from "@/lib/shared/types";
 
-const tables: (keyof Snapshot)[] = [
-  "brands",
-  "products",
-  "ingredients",
-  "ingredient_aliases",
-  "ingredient_profiles",
-  "product_formulas",
-  "product_ingredients",
-  "submissions",
-  "submission_jobs",
-  "submission_tokens",
-  "audit_log",
-  "ingredient_drafts",
-  "tags",
-  "functions",
-  "sources",
-  "ingredient_notes",
-  "ingredient_warnings",
-  "ingredient_regulations",
-  "ingredient_interactions",
-  "ingredient_sources",
-  "ingredient_functions",
-  "ingredient_tags",
-  "submission_photos",
-  "product_images",
-];
-export async function loadWorkspace(): Promise<Snapshot> {
-  const { client } = await requireCurator();
+const columns = {
+  brands: ["id", "name", "website"],
+  products: ["id", "brand_id", "name", "barcode"],
+  ingredients: [
+    "id",
+    "inci_name",
+    "cosing_ref_no",
+    "cas_no",
+    "ec_no",
+    "verified_at",
+    "verified_by",
+    "merged_into_id",
+    "created_at",
+  ],
+  ingredient_aliases: ["id", "ingredient_id", "alias"],
+  ingredient_profiles: ["ingredient_id", "rating", "summary", "source_id"],
+  product_formulas: [
+    "id",
+    "product_id",
+    "version",
+    "is_current",
+    "submission_id",
+  ],
+  product_ingredients: [
+    "formula_id",
+    "position",
+    "raw_text",
+    "ingredient_id",
+    "is_optional",
+  ],
+  submissions: [
+    "id",
+    "brand_name",
+    "product_name",
+    "status",
+    "created_at",
+    "product_id",
+    "reject_reason",
+  ],
+  submission_jobs: ["submission_id", "attempts", "last_error", "locked_at"],
+  submission_tokens: [
+    "id",
+    "submission_id",
+    "position",
+    "raw_text",
+    "ingredient_id",
+    "suggested_ingredient_id",
+    "resolution",
+    "evidence",
+  ],
+  audit_log: [
+    "id",
+    "entity_type",
+    "entity_id",
+    "action",
+    "before",
+    "after",
+    "actor",
+    "reason",
+    "created_at",
+    "payload",
+  ],
+  ingredient_drafts: [
+    "id",
+    "ingredient_id",
+    "proposal",
+    "status",
+    "created_at",
+  ],
+  tags: ["id", "type", "label"],
+  functions: ["id", "code", "label", "description"],
+  sources: ["id", "url", "title"],
+  ingredient_notes: [
+    "id",
+    "ingredient_id",
+    "kind",
+    "body",
+    "sort_order",
+    "source_id",
+  ],
+  ingredient_warnings: [
+    "id",
+    "ingredient_id",
+    "kind",
+    "scope",
+    "severity",
+    "message",
+    "source_id",
+  ],
+  ingredient_regulations: [
+    "id",
+    "ingredient_id",
+    "authority",
+    "status",
+    "annex_ref",
+    "max_concentration",
+    "conditions",
+    "checked_at",
+    "source_id",
+  ],
+  ingredient_interactions: [
+    "id",
+    "ingredient_a_id",
+    "ingredient_b_id",
+    "kind",
+    "message",
+    "source_id",
+  ],
+  ingredient_sources: ["ingredient_id", "source_id", "supports"],
+  ingredient_functions: ["ingredient_id", "function_id", "source_id"],
+  ingredient_tags: ["ingredient_id", "tag_id", "source_id"],
+  submission_photos: ["submission_id", "storage_path", "sort_order"],
+  product_images: ["id", "product_id", "storage_path", "sort_order"],
+} as const satisfies {
+  [K in keyof Snapshot]: readonly (keyof Snapshot[K][number])[];
+};
+
+const orders: Partial<Record<keyof Snapshot, readonly string[]>> = {
+  product_ingredients: ["formula_id", "position"],
+  submission_tokens: ["submission_id", "position"],
+  submission_photos: ["submission_id", "sort_order"],
+  submission_jobs: ["submission_id"],
+  ingredient_profiles: ["ingredient_id"],
+  ingredient_sources: ["ingredient_id", "source_id", "supports"],
+  ingredient_tags: ["ingredient_id", "tag_id"],
+  ingredient_functions: ["ingredient_id", "function_id"],
+};
+
+async function loadTables<K extends keyof Snapshot>(
+  client: Awaited<ReturnType<typeof requireCurator>>["client"],
+  tables: readonly K[],
+  section?: Section,
+): Promise<Pick<Snapshot, K>> {
   const entries = await Promise.all(
     tables.map(async (table) => {
       const rows: unknown[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const order =
-          table === "product_ingredients"
-            ? ["formula_id", "position"]
-            : table === "submission_tokens"
-              ? ["submission_id", "position"]
-              : table === "submission_photos"
-                ? ["submission_id", "sort_order"]
-                : table === "submission_jobs"
-                  ? ["submission_id"]
-                  : table === "ingredient_profiles"
-                    ? ["ingredient_id"]
-                    : table === "ingredient_sources"
-                      ? ["ingredient_id", "source_id", "supports"]
-                      : table === "ingredient_tags"
-                        ? ["ingredient_id", "tag_id"]
-                        : table === "ingredient_functions"
-                          ? ["ingredient_id", "function_id"]
-                          : ["id"];
-        let query = client.from(table).select("*");
-        for (const column of order) query = query.order(column);
+        let query = client.from(table).select(columns[table].join(","));
+        if (table === "audit_log" && section === "to-verify")
+          query = query.eq("entity_type", "cosing_lookup");
+        if (
+          table === "ingredient_drafts" &&
+          (section === "ingredients" || section === "ai-drafts")
+        )
+          query = query.eq("status", "pending");
+        for (const column of orders[table] ?? ["id"])
+          query = query.order(column);
         const { data, error } = await query.range(offset, offset + 999);
         if (error) throw new Error(`${table}: ${error.message}`);
         rows.push(...data);
         if (data.length < 1000) break;
       }
+      if (table === "audit_log")
+        (rows as Snapshot["audit_log"]).sort((a, b) =>
+          b.created_at.localeCompare(a.created_at),
+        );
       return [table, rows];
     }),
   );
-  const snapshot = Object.fromEntries(entries) as Snapshot;
-  snapshot.audit_log.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return Object.fromEntries(entries) as Pick<Snapshot, K>;
+}
+
+export async function loadSection<S extends Section>(
+  section: S,
+): Promise<SectionData<S>> {
+  const { client } = await requireCurator();
+  return loadTables<(typeof sectionTables)[S][number]>(
+    client,
+    sectionTables[section],
+    section,
+  );
+}
+
+export async function loadWorkspace(): Promise<Snapshot> {
+  const { client } = await requireCurator();
+  const snapshot = await loadTables(
+    client,
+    Object.keys(columns) as (keyof Snapshot)[],
+  );
   snapshot.submission_photos = await Promise.all(
     snapshot.submission_photos.map(async (photo) => {
       const { data, error } = await client.storage

@@ -1,15 +1,16 @@
 "use client";
-import Link from "next/link";
-import type { Audit, Snapshot } from "@/lib/shared/types";
+import type { SectionData } from "@/lib/shared/section-data";
+import type { Audit } from "@/lib/shared/types";
 import {
-  ingredientDisplayName,
   auditIngredientId,
   auditTouches,
   auditUndoState,
+  ingredientDisplayName,
 } from "@/lib/shared/workspace";
+import Link from "next/link";
 import { RpcButton } from "./mutations";
 
-function target(row: Audit, data: Snapshot) {
+function target(row: Audit, data: SectionData<"activity">) {
   const ingredientId = auditIngredientId(row, data.ingredient_drafts);
   if (ingredientId)
     return {
@@ -33,7 +34,13 @@ function target(row: Audit, data: Snapshot) {
       data.submissions.find((s) => s.id === row.entity_id)?.product_name,
   };
 }
-function UndoControl({ row, data }: { row: Audit; data: Snapshot }) {
+function UndoControl({
+  row,
+  data,
+}: {
+  row: Audit;
+  data: SectionData<"activity">;
+}) {
   const state = auditUndoState(row, data.audit_log);
   if (state === "reversible")
     return (
@@ -51,7 +58,7 @@ export function ActivityTimeline({
   entityId,
   entityType,
 }: {
-  data: Snapshot;
+  data: SectionData<"activity">;
   entityId?: string;
   entityType?: string;
 }) {

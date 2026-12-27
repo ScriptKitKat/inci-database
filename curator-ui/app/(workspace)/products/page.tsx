@@ -1,10 +1,13 @@
-import { loadWorkspace } from "@/lib/server/data";
+import { loadSection, loadWorkspace } from "@/lib/server/data";
+import { ProductsList } from "./list";
 import { ProductsWorkspace } from "./workspace";
+
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{ id?: string }>;
 }) {
-  const [data, params] = await Promise.all([loadWorkspace(), searchParams]);
-  return <ProductsWorkspace data={data} id={params.id} />;
+  const { id } = await searchParams;
+  if (id) return <ProductsWorkspace data={await loadWorkspace()} id={id} />;
+  return <ProductsList data={await loadSection("products")} />;
 }

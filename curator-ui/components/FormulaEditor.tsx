@@ -7,7 +7,7 @@ export function FormulaEditor({
   onChange,
   readOnly = false,
 }: {
-  data: Snapshot;
+  data: Pick<Snapshot, "ingredients" | "ingredient_aliases">;
   items: FormulaItem[];
   onChange: (items: FormulaItem[]) => void;
   readOnly?: boolean;

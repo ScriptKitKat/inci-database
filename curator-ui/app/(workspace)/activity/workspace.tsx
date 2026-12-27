@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
-import type { Snapshot } from "@/lib/shared/types";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
-export function ActivityWorkspace({ data }: { data: Snapshot }) {
+import type { SectionData } from "@/lib/shared/section-data";
+import { useState } from "react";
+export function ActivityWorkspace({ data }: { data: SectionData<"activity"> }) {
   const [type, setType] = useState("");
   return (
     <>

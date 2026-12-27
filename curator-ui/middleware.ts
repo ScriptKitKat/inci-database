@@ -21,7 +21,7 @@ export async function middleware(request: NextRequest) {
       },
     },
   );
-  await client.auth.getUser();
+  await client.auth.getSession();
   return response;
 }
 export const config = {
