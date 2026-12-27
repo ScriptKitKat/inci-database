@@ -5,7 +5,9 @@ import { useState } from "react";
 import { autoVerifyCosing, callRpc, runDrafts } from "@/app/actions";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import {
+  cosingRefFromText,
   cosingRefFromUrl,
+  ingredientCosingRef,
   syncCosingSource,
   type CosingSource,
 } from "@/lib/shared/workspace";
@@ -30,17 +32,7 @@ export function VerifyIngredient({
     syncCosingSource(
       { url: "", ref: "" },
       {
-        ref:
-          ingredient.cosing_ref_no ||
-          data.ingredient_sources
-            .filter((s) => s.ingredient_id === ingredient.id)
-            .map((s) =>
-              cosingRefFromUrl(
-                data.sources.find((row) => row.id === s.source_id)?.url ?? "",
-              ),
-            )
-            .find(Boolean) ||
-          "",
+        ref: ingredientCosingRef(ingredient, data) ?? "",
       },
     ),
   );
@@ -65,7 +57,8 @@ export function VerifyIngredient({
               source.ref.trim() || cosingRefFromUrl(source.url)
                 ? autoVerifyCosing(
                     ingredient.id,
-                    source.ref.trim() ||
+                    cosingRefFromText(source.ref) ||
+                      source.ref.trim() ||
                       cosingRefFromUrl(source.url) ||
                       undefined,
                   )

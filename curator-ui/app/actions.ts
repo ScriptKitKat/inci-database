@@ -2,9 +2,11 @@
 
 import { fetchCosingRecord } from "@/lib/server/cosing";
 import {
-  cosingRefFromUrl,
+  cosingRefFromText,
+  ingredientCosingRef,
   normalizeIngredientQuery,
 } from "@/lib/shared/workspace";
+import type { Audit, Source } from "@/lib/shared/types";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCurator, sessionClient } from "@/lib/server/session";
@@ -135,7 +137,7 @@ export async function autoVerifyCosing(
     client
       .from("ingredients")
       .select(
-        "id, inci_name, cosing_ref_no, verified_at, ingredient_sources(sources(url))",
+        "id, inci_name, cosing_ref_no, verified_at, ingredient_sources(source_id)",
       )
       .is("merged_into_id", null)
       .order("id")
@@ -147,6 +149,29 @@ export async function autoVerifyCosing(
     const next = await page(offset);
     if (next.error) return { error: next.error.message };
     ingredients.push(...next.data);
+  }
+  const sources: Pick<Source, "id" | "url" | "title">[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const next = await client
+      .from("sources")
+      .select("id, url, title")
+      .order("id")
+      .range(offset, offset + 999);
+    if (next.error) return { error: next.error.message };
+    sources.push(...next.data);
+    if (next.data.length < 1000) break;
+  }
+  const audit: Audit[] = [];
+  for (let offset = 0; ; offset += 1000) {
+    const next = await client
+      .from("audit_log")
+      .select("*")
+      .eq("entity_type", "cosing_lookup")
+      .order("id")
+      .range(offset, offset + 999);
+    if (next.error) return { error: next.error.message };
+    audit.push(...(next.data as Audit[]));
+    if (next.data.length < 1000) break;
   }
   const canonicalNames = new Map<string, Set<string>>();
   for (const ingredient of ingredients) {
@@ -168,13 +193,17 @@ export async function autoVerifyCosing(
       (ingredientId && ingredient.id !== ingredientId)
     )
       continue;
-    const links = ingredient.ingredient_sources.flatMap((s) =>
-      Array.isArray(s.sources) ? s.sources : s.sources ? [s.sources] : [],
-    );
+    const supplied = ingredientId ? reference?.trim() : null;
     const ref =
-      (ingredientId ? reference?.trim() : null) ||
-      ingredient.cosing_ref_no?.trim() ||
-      links.map((s) => cosingRefFromUrl(s.url)).find(Boolean);
+      (supplied && (cosingRefFromText(supplied) ?? supplied)) ||
+      ingredientCosingRef(ingredient, {
+        sources,
+        ingredient_sources: ingredient.ingredient_sources.map((link) => ({
+          ingredient_id: ingredient.id,
+          source_id: link.source_id,
+        })),
+        audit_log: audit,
+      });
     if (!ref) {
       if (ingredientId)
         failures.push(`${ingredient.inci_name}: CosIng reference required`);
