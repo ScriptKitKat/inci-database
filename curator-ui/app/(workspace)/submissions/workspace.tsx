@@ -267,33 +267,35 @@ function SubmissionReview({
       resolution: ingredient ? "matched" : "pending",
     });
   };
-  const duplicateNames = tokens
-    .filter(
-      (token, index) =>
-        token.resolution !== "junk" &&
-        ((token.resolution === "new" &&
-          data.ingredients.some(
-            (ingredient) =>
-              ingredient.inci_name.toLowerCase() ===
-              token.raw_text.trim().toLowerCase(),
-          )) ||
-          tokens
-            .slice(0, index)
-            .some(
-              (other) =>
-                other.resolution !== "junk" &&
-                ((token.ingredient_id &&
-                  other.ingredient_id === token.ingredient_id) ||
-                  other.raw_text.trim().toLowerCase() ===
-                    token.raw_text.trim().toLowerCase()),
-            )),
-    )
-    .map((token) => token.raw_text);
+  const editable = submission.status === "ready";
+  const duplicateNames = editable
+    ? tokens
+      .filter(
+        (token, index) =>
+          token.resolution !== "junk" &&
+          ((token.resolution === "new" &&
+            data.ingredients.some(
+              (ingredient) =>
+                ingredient.inci_name.toLowerCase() ===
+                token.raw_text.trim().toLowerCase(),
+            )) ||
+            tokens
+              .slice(0, index)
+              .some(
+                (other) =>
+                  other.resolution !== "junk" &&
+                  ((token.ingredient_id &&
+                    other.ingredient_id === token.ingredient_id) ||
+                    other.raw_text.trim().toLowerCase() ===
+                      token.raw_text.trim().toLowerCase()),
+              )),
+      )
+      .map((token) => token.raw_text)
+    : [];
   const duplicate = data.audit_log.find(
     (a) => a.entity_id === submission.id && a.action === "suggest_duplicate",
   )?.after?.product_id;
   const suggestedDuplicate = typeof duplicate === "string" ? duplicate : null;
-  const editable = submission.status === "ready";
   const decidable = ["ready", "pending"].includes(submission.status);
   const approvable =
     !duplicateNames.length &&

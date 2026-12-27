@@ -536,3 +536,19 @@ it("opens ingredient review through a scoped route while preserving local submis
     "Unsaved product name",
   );
 });
+
+it("shows the duplicate ingredient warning only while a submission is editable", () => {
+  const ready = submissionFixture();
+  render(<SubmissionsWorkspace data={ready} id="submission" />);
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Check duplicate ingredients: Retinol",
+  );
+  cleanup();
+  const approved = submissionFixture();
+  approved.submissions[0] = {
+    ...approved.submissions[0],
+    status: "approved",
+  };
+  render(<SubmissionsWorkspace data={approved} id="submission" />);
+  expect(screen.queryByText(/Check duplicate ingredients/)).toBeNull();
+});
