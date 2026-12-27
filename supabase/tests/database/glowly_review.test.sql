@@ -36,20 +36,20 @@ SELECT throws_ok($$SELECT finish_submission_job((SELECT id FROM flow WHERE k='su
 SELECT finish_submission_job((SELECT id FROM flow WHERE k='submission'), (SELECT (job->'job'->>'locked_at')::timestamptz FROM claims),
  '[{"position":0,"raw_text":"Glycerin"},{"position":1,"raw_text":"Waterr"}]');
 SELECT is((SELECT status FROM submissions),'ready','worker only moves to ready');
-SELECT is((SELECT count(*) FROM ingredients),0::bigint,'worker does not publish ingredients');
+SELECT is((SELECT count(*) FROM ingredients WHERE inci_name NOT LIKE 'CI %'),0::bigint,'worker does not publish ingredients');
 SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000002","role":"authenticated","app_metadata":{"glowly_curator":true}}',true);
 SELECT throws_ok($$SELECT approve_submission((SELECT id FROM flow WHERE k='submission'), '[{"position":0,"resolution":"new"},{"position":1,"resolution":"matched","ingredient_id":"99999999-0000-0000-0000-000000000000"}]')$$, 'P0001','choose an active ingredient','forced approval failure');
 SELECT is((SELECT count(*) FROM brands),0::bigint,'failed approval rolls back brand');
 SELECT is((SELECT count(*) FROM products),0::bigint,'failed approval rolls back product');
 SELECT is((SELECT count(*) FROM product_formulas),0::bigint,'failed approval rolls back formula');
-SELECT is((SELECT count(*) FROM ingredients),0::bigint,'failed approval rolls back new ingredient');
+SELECT is((SELECT count(*) FROM ingredients WHERE inci_name NOT LIKE 'CI %'),0::bigint,'failed approval rolls back new ingredient');
 INSERT INTO flow VALUES ('product', approve_submission((SELECT id FROM flow WHERE k='submission'), '[{"position":0,"resolution":"new"},{"position":1,"resolution":"new"}]'));
 SELECT is((SELECT status FROM submissions),'approved','curator approves');
 SELECT is((SELECT count(*) FROM ingredients WHERE verified_at IS NULL),2::bigint,'new tokens create unverified ingredients');
 SELECT is((SELECT raw_text FROM product_ingredients WHERE position=1),'Waterr','label spelling preserved');
 SELECT throws_ok($$UPDATE ingredients SET verified_at = now()$$,'23514','verified ingredient requires existence evidence','verification requires evidence');
 INSERT INTO sources(url) VALUES ('https://example.test/manual');
-SELECT throws_ok($$INSERT INTO ingredient_profiles(ingredient_id,rating,summary,source_id,reviewed_at) SELECT id,'unrated','Summary',(SELECT id FROM sources LIMIT 1),now() FROM ingredients LIMIT 1$$,'23514','profile requires verified active ingredient','even unrated profiles require verification');
+SELECT throws_ok($$INSERT INTO ingredient_profiles(ingredient_id,rating,summary,source_id,reviewed_at) SELECT id,'unrated','Summary',(SELECT id FROM sources LIMIT 1),now() FROM ingredients WHERE verified_at IS NULL LIMIT 1$$,'23514','profile requires verified active ingredient','even unrated profiles require verification');
 SELECT verify_ingredient((SELECT id FROM ingredients WHERE inci_name='Waterr'),'https://example.test/manual');
 SELECT is((SELECT verified_by FROM ingredients WHERE inci_name='Waterr'),'10000000-0000-0000-0000-000000000002'::uuid,'manual verification records curator');
 SELECT throws_ok($$DELETE FROM ingredient_sources WHERE supports='existence'$$,'23514','verified ingredient requires existence evidence','evidence cannot be removed');
@@ -68,7 +68,7 @@ SELECT is((SELECT count(*) FROM ingredient_profiles),0::bigint,'failed publish r
 SELECT is((SELECT count(*) FROM sources WHERE url='https://example.test/rollback'),0::bigint,'failed publish rolls back sources');
 SELECT publish_ingredient_draft((SELECT id FROM flow WHERE k='draft'));
 SELECT is((SELECT rating FROM ingredient_profiles),'unrated','summary can publish before rating');
-SELECT is((SELECT count(*) FROM ingredient_functions),1::bigint,'function mapping');
+SELECT is((SELECT count(*) FROM ingredient_functions WHERE ingredient_id = (SELECT id FROM ingredients WHERE inci_name='GLYCERIN')),1::bigint,'function mapping');
 SELECT is((SELECT count(*) FROM ingredient_tags),1::bigint,'tag mapping');
 SELECT is((SELECT count(*) FROM ingredient_notes),3::bigint,'note mappings');
 SELECT is((SELECT count(*) FROM ingredient_warnings),1::bigint,'warning mapping');
