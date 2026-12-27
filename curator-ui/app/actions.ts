@@ -239,3 +239,86 @@ export async function autoVerifyCosing(
     ? { error: `${verified} verified. ${failures.join("; ")}` }
     : { message: `${verified} ingredient(s) verified with CosIng` };
 }
+
+export async function renameIngredient(
+  id: string,
+  inciName: string,
+  savePreviousAsAlias: boolean,
+): Promise<Result> {
+  const { client } = await requireCurator();
+  const next = inciName.trim();
+  if (!next) return { error: "INCI name is required" };
+  const current = await client
+    .from("ingredients")
+    .select("inci_name, cosing_ref_no, cas_no, ec_no")
+    .eq("id", id)
+    .maybeSingle();
+  if (current.error) return { error: current.error.message };
+  if (!current.data) return { error: "Ingredient not found" };
+  const previous: string = current.data.inci_name;
+  if (next === previous.trim()) return { message: "INCI name unchanged" };
+  const updated = await client.rpc("update_ingredient", {
+    p_id: id,
+    p_inci_name: next,
+    p_cosing_ref_no: current.data.cosing_ref_no,
+    p_cas_no: current.data.cas_no,
+    p_ec_no: current.data.ec_no,
+  });
+  if (updated.error) return { error: updated.error.message };
+  const aliasNote = savePreviousAsAlias
+    ? await savePreviousNameAsAlias(client, id, previous, next)
+    : "";
+  revalidatePath("/", "layout");
+  return { message: `Renamed to ${next}.${aliasNote}` };
+}
+async function savePreviousNameAsAlias(
+  client: Awaited<ReturnType<typeof requireCurator>>["client"],
+  id: string,
+  previous: string,
+  next: string,
+): Promise<string> {
+  const normalized = normalizeIngredientQuery(previous);
+  if (!normalized || normalized === normalizeIngredientQuery(next)) return "";
+  const owners = new Set<string>();
+  let alreadyAlias = false;
+  for (let offset = 0; ; offset += 1000) {
+    const page = await client
+      .from("ingredient_aliases")
+      .select("ingredient_id, alias_normalized")
+      .eq("alias_normalized", normalized)
+      .order("id")
+      .range(offset, offset + 999);
+    if (page.error)
+      return ` Could not save "${previous}" as an alias: ${page.error.message}`;
+    for (const row of page.data) {
+      if (row.ingredient_id === id) alreadyAlias = true;
+      else owners.add(row.ingredient_id);
+    }
+    if (page.data.length < 1000) break;
+  }
+  for (let offset = 0; ; offset += 1000) {
+    const page = await client
+      .from("ingredients")
+      .select("id, inci_name")
+      .neq("id", id)
+      .is("merged_into_id", null)
+      .order("id")
+      .range(offset, offset + 999);
+    if (page.error)
+      return ` Could not save "${previous}" as an alias: ${page.error.message}`;
+    for (const row of page.data)
+      if (normalizeIngredientQuery(row.inci_name) === normalized)
+        owners.add(row.id);
+    if (page.data.length < 1000) break;
+  }
+  if (owners.size)
+    return ` Did not save "${previous}" as an alias because another ingredient already uses that name.`;
+  if (alreadyAlias) return ` "${previous}" was already an alias.`;
+  const added = await client.rpc("add_ingredient_alias", {
+    p_ingredient_id: id,
+    p_alias: previous,
+  });
+  if (added.error)
+    return ` Could not save "${previous}" as an alias: ${added.error.message}`;
+  return ` Saved "${previous}" as an alias.`;
+}
