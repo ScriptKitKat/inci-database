@@ -216,6 +216,7 @@ export const rpcNames = [
   "rematch_open_submissions",
   "add_submission_token",
   "delete_submission_token",
+  "reorder_submission_tokens",
   "approve_submission",
   "decide_submission",
   "publish_ingredient_draft",
