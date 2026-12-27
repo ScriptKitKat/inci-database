@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeIngredientQuery } from "@/lib/shared/workspace";
 
 const configUrl =
   "https://ec.europa.eu/growth/tools-databases/cosing/assets/env-json-config.json";
@@ -22,8 +23,22 @@ async function getApiKey() {
   }
   return apiKey;
 }
-export async function fetchCosingRecord(ref: string) {
-  if (!/^\d+$/.test(ref)) throw new Error("Invalid CosIng reference");
+export type CosingRecord = {
+  substanceId: string;
+  inciName: string;
+  casNo: string | null;
+  ecNo: string | null;
+  functionName: string[];
+  otherNames: string[];
+  resolvedFromSubstanceRef?: string;
+};
+
+type Metadata = Record<string, unknown>;
+
+async function findActiveRecords(
+  ref: string,
+  itemType: "ingredient" | "substance",
+): Promise<Metadata[]> {
   const url = new URL(searchUrl);
   url.search = new URLSearchParams({
     apiKey: await getApiKey(),
@@ -51,7 +66,7 @@ export async function fetchCosingRecord(ref: string) {
   const payload = await response.json();
   if (!Array.isArray(payload.results))
     throw new Error("Invalid CosIng response");
-  const records = payload.results
+  return payload.results
     .map((row: { metadata?: Record<string, unknown> }) => row.metadata)
     .filter(
       (row: Record<string, unknown> | undefined) =>
@@ -59,20 +74,22 @@ export async function fetchCosingRecord(ref: string) {
         Array.isArray(row.substanceId) &&
         row.substanceId.map(String).includes(ref) &&
         Array.isArray(row.itemType) &&
-        row.itemType.includes("ingredient") &&
+        row.itemType.includes(itemType) &&
         Array.isArray(row.status) &&
         row.status.includes("Active"),
     );
-  if (records.length !== 1)
-    throw new Error("Active CosIng ingredient not found uniquely");
-  const metadata: Record<string, unknown> = records[0];
-  const values = (key: string): string[] => {
-    const value = metadata[key];
-    if (value == null) return [];
-    if (!Array.isArray(value) || value.some((v) => typeof v !== "string"))
-      throw new Error(`Invalid CosIng ${key}`);
-    return value.map((v: string) => v.trim()).filter(Boolean);
-  };
+}
+
+function metadataValues(metadata: Metadata, key: string): string[] {
+  const value = metadata[key];
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string"))
+    throw new Error(`Invalid CosIng ${key}`);
+  return value.map((v: string) => v.trim()).filter(Boolean);
+}
+
+function ingredientRecord(ref: string, metadata: Metadata): CosingRecord {
+  const values = (key: string) => metadataValues(metadata, key);
   const names = values("inciName");
   if (names.length !== 1) throw new Error("Invalid CosIng INCI name");
   return {
@@ -87,4 +104,48 @@ export async function fetchCosingRecord(ref: string) {
       ),
     ],
   };
+}
+
+export async function fetchCosingRecord(ref: string): Promise<CosingRecord> {
+  if (!/^\d+$/.test(ref)) throw new Error("Invalid CosIng reference");
+  const ingredients = await findActiveRecords(ref, "ingredient");
+  if (ingredients.length === 1) return ingredientRecord(ref, ingredients[0]);
+  const notFound = "Active CosIng ingredient not found uniquely";
+  if (ingredients.length !== 0) throw new Error(notFound);
+  const substances = await findActiveRecords(ref, "substance");
+  if (substances.length !== 1) throw new Error(notFound);
+  const substance = substances[0];
+  const linkedRefs = [
+    ...new Set(
+      (Array.isArray(substance.identifiedIngredient)
+        ? substance.identifiedIngredient
+        : [])
+        .filter((value): value is string => typeof value === "string")
+        .map((value) => value.trim())
+        .filter((value) => /^\d+$/.test(value)),
+    ),
+  ];
+  if (linkedRefs.length > 1)
+    throw new Error(
+      `CosIng ref ${ref} is a substance linked to multiple ingredients (${linkedRefs.join(", ")}); use a specific ingredient ref`,
+    );
+  if (linkedRefs.length !== 1 || linkedRefs[0] === ref) throw new Error(notFound);
+  const linked = await findActiveRecords(linkedRefs[0], "ingredient");
+  if (linked.length !== 1) throw new Error(notFound);
+  const record = ingredientRecord(linkedRefs[0], linked[0]);
+  record.otherNames = [
+    ...new Set([
+      ...record.otherNames,
+      ...[
+        "inciName",
+        "innName",
+        "phEurName",
+        "inciUsaName",
+        "nameOfCommonIngredientsGlossary",
+      ].flatMap((key) => metadataValues(substance, key)),
+    ]),
+  ].filter(
+    (name) => normalizeIngredientQuery(name) !== normalizeIngredientQuery(record.inciName),
+  );
+  return { ...record, resolvedFromSubstanceRef: ref };
 }
