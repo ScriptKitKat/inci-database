@@ -8,7 +8,7 @@ INSERT INTO workspace_ids VALUES ('brand', create_brand(' Workspace ', 'https://
 SELECT is(create_brand('workspace'), (SELECT id FROM workspace_ids WHERE key='brand'), 'brand reuses case insensitive match');
 SELECT update_brand((SELECT id FROM workspace_ids WHERE key='brand'), 'Workspace edited', 'https://example.test/brand');
 INSERT INTO workspace_ids VALUES ('ingredient', create_ingredient('Workspace Water'));
-SELECT throws_ok($$SELECT create_ingredient('workspace water')$$,'23505','ingredient already exists','case insensitive ingredient duplicate rejected');
+SELECT throws_ok($$SELECT create_ingredient('workspace water')$$,'23505','Ingredient "workspace water" already exists','case insensitive ingredient duplicate rejected');
 SELECT update_ingredient((SELECT id FROM workspace_ids WHERE key='ingredient'), 'Workspace Aqua','1');
 INSERT INTO workspace_ids VALUES ('alias', add_ingredient_alias((SELECT id FROM workspace_ids WHERE key='ingredient'),'Workspace water'));
 INSERT INTO workspace_ids VALUES ('product',create_product_manual((SELECT id FROM workspace_ids WHERE key='brand'), 'Manual cream', '12345', '[{"position":0,"raw_text":"Workspace water"},{"position":1,"raw_text":"Unknown"}]'));
@@ -136,6 +136,27 @@ SELECT delete_ingredient_note((SELECT id FROM workspace_ids WHERE key='optional_
 SELECT undo_audit_log_entry((SELECT id FROM audit_log WHERE entity_id=(SELECT id FROM workspace_ids WHERE key='optional_note') AND action='delete_note'));
 SELECT is((SELECT body FROM ingredient_notes WHERE id=(SELECT id FROM workspace_ids WHERE key='optional_note')),'Binds water','undo delete restores row');
 SELECT throws_ok($$SELECT undo_audit_log_entry((SELECT id FROM audit_log WHERE action='publish_draft' LIMIT 1))$$,'P0001','action publish_draft is not auto-reversible','multi-table undo blocked');
+INSERT INTO submissions(id,brand_name,product_name,raw_ingredient_text,fingerprint,status) VALUES
+ ('32000000-0000-0000-0000-000000000005','Dup brand','Dup product','Water','workspace-dup','ready'),
+ ('32000000-0000-0000-0000-000000000006','Dup brand','Dup pair product','Water','workspace-dup-pair','ready'),
+ ('32000000-0000-0000-0000-000000000007','Percent brand','Percent product','Zinc Oxide 12%','workspace-percent','ready');
+INSERT INTO submission_tokens(submission_id,position,raw_text,normalized) VALUES
+ ('32000000-0000-0000-0000-000000000005',0,'Water','water'),
+ ('32000000-0000-0000-0000-000000000005',2,'workspace aqua','workspace aqua'),
+ ('32000000-0000-0000-0000-000000000006',0,'Dup Pair One','dup pair one'),
+ ('32000000-0000-0000-0000-000000000006',1,'dup pair one','dup pair one'),
+ ('32000000-0000-0000-0000-000000000007',0,'Zinc Oxide 12%','zinc oxide 12'),
+ ('32000000-0000-0000-0000-000000000007',1,'Zinc white','zinc white');
+INSERT INTO workspace_ids VALUES ('zinc', create_ingredient('Zinc Oxide'));
+SELECT throws_ok($$SELECT approve_submission('32000000-0000-0000-0000-000000000005',jsonb_build_array(jsonb_build_object('position',0,'resolution','matched','ingredient_id',(SELECT id FROM workspace_ids WHERE key='ingredient')),jsonb_build_object('position',2,'resolution','new')))$$,'23505','Ingredient "workspace aqua" (token #2) already exists; match it instead of marking New','new token duplicating existing ingredient names ingredient and token number');
+SELECT ok((SELECT status='ready' FROM submissions WHERE id='32000000-0000-0000-0000-000000000005'),'duplicate new token leaves submission ready');
+SELECT throws_ok($$SELECT approve_submission('32000000-0000-0000-0000-000000000006',jsonb_build_array(jsonb_build_object('position',1,'resolution','new'),jsonb_build_object('position',0,'resolution','new','inci_name','Dup Pair One')))$$,'23505','Ingredient "dup pair one" (token #2) already exists; match it instead of marking New','second new token duplicating earlier new token names ingredient and token number');
+SELECT ok(NOT EXISTS(SELECT 1 FROM ingredients WHERE lower(inci_name)='dup pair one'),'duplicate new tokens roll back created ingredient');
+SELECT approve_submission('32000000-0000-0000-0000-000000000007',jsonb_build_array(jsonb_build_object('position',0,'resolution','matched','ingredient_id',(SELECT id FROM workspace_ids WHERE key='zinc')),jsonb_build_object('position',1,'resolution','matched','ingredient_id',(SELECT id FROM workspace_ids WHERE key='zinc'))));
+SELECT ok((SELECT status='approved' FROM submissions WHERE id='32000000-0000-0000-0000-000000000007'),'approval with percentage token succeeds');
+SELECT ok(NOT EXISTS(SELECT 1 FROM ingredient_aliases WHERE alias='Zinc Oxide 12%'),'percentage raw text not saved as alias');
+SELECT ok(EXISTS(SELECT 1 FROM ingredient_aliases WHERE ingredient_id=(SELECT id FROM workspace_ids WHERE key='zinc') AND alias='Zinc white'),'non-percentage raw text still saved as alias');
+SELECT throws_ok($$SELECT update_ingredient((SELECT id FROM workspace_ids WHERE key='zinc'),'WORKSPACE AQUA')$$,'23505','Ingredient "WORKSPACE AQUA" already exists','update_ingredient duplicate error names ingredient');
 SELECT set_config('request.jwt.claims','{"sub":"31000000-0000-0000-0000-000000000001","role":"authenticated","app_metadata":{}}',true);
 SELECT throws_ok($$SELECT create_brand(NULL::text, NULL::text)$$,'42501','curator authentication required','create_brand rejects non-curators');
 SELECT throws_ok($$SELECT update_brand(NULL::uuid, NULL::text, NULL::text)$$,'42501','curator authentication required','update_brand rejects non-curators');
