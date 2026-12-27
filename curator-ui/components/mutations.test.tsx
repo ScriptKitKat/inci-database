@@ -320,3 +320,79 @@ it("edits pending submission token text and preserves unsaved curator resolution
     screen.getByRole("combobox", { name: "Link to ingredient…" }),
   ).toHaveProperty("value", "Retinol");
 });
+
+it("reorders submission ingredients optimistically and reverts when saving fails", async () => {
+  const data = snapshot();
+  data.submissions = [
+    {
+      id: "submission",
+      brand_name: "Brand",
+      product_name: "Cream",
+      status: "ready",
+      created_at: "2026-01-01",
+      product_id: null,
+      reject_reason: null,
+    },
+  ];
+  const token = (id: string, position: number, raw_text: string) => ({
+    id,
+    submission_id: "submission",
+    position,
+    raw_text,
+    ingredient_id: null,
+    suggested_ingredient_id: null,
+    resolution: "pending",
+    evidence: null,
+  });
+  data.submission_tokens = [
+    token("water", 0, "Water"),
+    token("glycerin", 2, "Glycerin"),
+    token("retinol", 5, "Retinol"),
+  ];
+  render(<SubmissionsWorkspace data={data} id="submission" />);
+  const labels = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent?.match(/\d+\.\s+([A-Za-z]+)/)?.[1]);
+  expect(labels()).toEqual(["Water", "Glycerin", "Retinol"]);
+  expect(
+    screen.getByRole("button", { name: "Move Water up" }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Move Retinol up" }));
+  await waitFor(() =>
+    expect(callRpc).toHaveBeenCalledWith("reorder_submission_tokens", {
+      p_submission_id: "submission",
+      p_token_ids: ["water", "retinol", "glycerin"],
+    }),
+  );
+  await waitFor(() =>
+    expect(labels()).toEqual(["Water", "Retinol", "Glycerin"]),
+  );
+  const rows = screen.getAllByRole("row").slice(1);
+  const handle = screen.getByRole("button", {
+    name: "Drag Glycerin to reorder",
+  });
+  const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+  fireEvent.dragStart(handle, { dataTransfer });
+  fireEvent.dragOver(rows[0], { dataTransfer });
+  fireEvent.drop(rows[0], { dataTransfer });
+  await waitFor(() =>
+    expect(callRpc).toHaveBeenLastCalledWith("reorder_submission_tokens", {
+      p_submission_id: "submission",
+      p_token_ids: ["glycerin", "water", "retinol"],
+    }),
+  );
+  await waitFor(() =>
+    expect(labels()).toEqual(["Glycerin", "Water", "Retinol"]),
+  );
+  vi.mocked(callRpc).mockResolvedValueOnce({ error: "reorder failed" });
+  fireEvent.keyDown(
+    screen.getByRole("button", { name: "Drag Glycerin to reorder" }),
+    { key: "ArrowDown" },
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe("reorder failed"),
+  );
+  expect(labels()).toEqual(["Glycerin", "Water", "Retinol"]);
+});

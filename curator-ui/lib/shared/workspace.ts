@@ -176,7 +176,7 @@ export type TokenEdit = { resolution: string; ingredient_id: string | null };
 export function reviewTokens(
   tokens: Token[],
   submissionId: string,
-  edits: Record<number, TokenEdit>,
+  edits: Record<string, TokenEdit>,
 ) {
   return tokens
     .filter((t) => t.submission_id === submissionId)
@@ -185,13 +185,39 @@ export function reviewTokens(
       const suggested = t.ingredient_id ?? t.suggested_ingredient_id;
       return {
         ...t,
-        ...(edits[t.position] ?? {
+        ...(edits[t.id] ?? {
           ingredient_id: suggested,
           resolution:
             t.resolution === "pending" && suggested ? "matched" : t.resolution,
         }),
       };
     });
+}
+export function moveToken(ids: string[], fromId: string, toId: string) {
+  const from = ids.indexOf(fromId);
+  const to = ids.indexOf(toId);
+  if (from < 0 || to < 0 || from === to) return ids;
+  const next = ids.filter((id) => id !== fromId);
+  next.splice(to, 0, fromId);
+  return next;
+}
+export function shiftToken(ids: string[], id: string, direction: -1 | 1) {
+  const from = ids.indexOf(id);
+  const to = from + direction;
+  if (from < 0 || to < 0 || to >= ids.length) return ids;
+  return moveToken(ids, id, ids[to]);
+}
+export function applyTokenOrder<T extends { id: string }>(
+  tokens: T[],
+  order: string[] | null,
+) {
+  if (
+    !order ||
+    order.length !== tokens.length ||
+    tokens.some((t) => !order.includes(t.id))
+  )
+    return tokens;
+  return order.map((id) => tokens.find((t) => t.id === id)!);
 }
 const cosingDetails =
   "https://ec.europa.eu/growth/tools-databases/cosing/details/";

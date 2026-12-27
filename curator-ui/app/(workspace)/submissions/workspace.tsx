@@ -16,7 +16,10 @@ import {
   failedSubmissions,
   processingSubmissions,
   historyStatuses,
+  applyTokenOrder,
+  moveToken,
   reviewTokens,
+  shiftToken,
   submissionRows,
   type HistoryStatus,
   type TokenEdit,
@@ -201,7 +204,12 @@ function SubmissionReview({
   const [brand, setBrand] = useState<BrandChoice | null>(
     existing ? { id: existing.id } : { name: submission.brand_name },
   );
-  const [edits, setEdits] = useState<Record<number, TokenEdit>>({});
+  const [edits, setEdits] = useState<Record<string, TokenEdit>>({});
+  const [order, setOrder] = useState<string[] | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [reorderError, setReorderError] = useState("");
+  const [reordering, setReordering] = useState(false);
   const [productName, setProductName] = useState(submission.product_name);
   const [barcode, setBarcode] = useState(
     data.products.find((p) => p.id === submission.product_id)?.barcode ?? "",
@@ -210,14 +218,44 @@ function SubmissionReview({
   const [rejecting, setRejecting] = useState(false);
   const mutation = useMutation();
   const tokenMutation = useMutation();
-  const tokens = reviewTokens(data.submission_tokens, submission.id, edits);
-  const edit = (position: number, change: TokenEdit) =>
-    setEdits((current) => ({ ...current, [position]: change }));
-  const forget = (position: number) =>
+  const baseTokens = reviewTokens(
+    data.submission_tokens,
+    submission.id,
+    edits,
+  );
+  const orderedTokens = applyTokenOrder(baseTokens, order);
+  const tokens =
+    orderedTokens === baseTokens
+      ? baseTokens
+      : orderedTokens.map((token, position) => ({ ...token, position }));
+  const tokenIds = tokens.map((t) => t.id);
+  const reorder = async (next: string[]) => {
+    if (next.join() === tokenIds.join() || reordering) return;
+    const previous = order;
+    setOrder(next);
+    setReorderError("");
+    setReordering(true);
+    try {
+      const result = await callRpc("reorder_submission_tokens", {
+        p_submission_id: submission.id,
+        p_token_ids: next,
+      });
+      if (result.error) {
+        setOrder(previous);
+        setReorderError(result.error);
+      }
+    } catch (error) {
+      setOrder(previous);
+      setReorderError(error instanceof Error ? error.message : "Action failed");
+    } finally {
+      setReordering(false);
+    }
+  };
+  const edit = (id: string, change: TokenEdit) =>
+    setEdits((current) => ({ ...current, [id]: change }));
+  const forget = (id: string) =>
     setEdits((current) =>
-      Object.fromEntries(
-        Object.entries(current).filter(([key]) => Number(key) !== position),
-      ),
+      Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)),
     );
   const duplicate = data.audit_log.find(
     (a) => a.entity_id === submission.id && a.action === "suggest_duplicate",
@@ -345,6 +383,7 @@ function SubmissionReview({
           <table>
             <thead>
               <tr>
+                {editable && <th aria-label="Order" />}
                 <th>Label token</th>
                 <th>Resolution</th>
                 <th>Ingredient</th>
@@ -357,14 +396,90 @@ function SubmissionReview({
                   (i) => i.id === token.ingredient_id,
                 );
                 return (
-                  <tr key={token.position}>
+                  <tr
+                    key={token.id}
+                    className={[
+                      dragging === token.id ? "dragging" : "",
+                      dropTarget === token.id && dragging !== token.id
+                        ? "drop-target"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onDragOver={(event) => {
+                      if (!dragging) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDropTarget(token.id);
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      const from = dragging;
+                      setDragging(null);
+                      setDropTarget(null);
+                      if (from) reorder(moveToken(tokenIds, from, token.id));
+                    }}
+                  >
+                    {editable && (
+                      <td className="token-order">
+                        <button
+                          type="button"
+                          className="drag-handle"
+                          draggable={!reordering}
+                          aria-label={`Drag ${token.raw_text} to reorder`}
+                          title="Drag to reorder, or use arrow keys"
+                          disabled={reordering}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData("text/plain", token.id);
+                            event.dataTransfer.effectAllowed = "move";
+                            setDragging(token.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragging(null);
+                            setDropTarget(null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "ArrowUp") {
+                              event.preventDefault();
+                              reorder(shiftToken(tokenIds, token.id, -1));
+                            }
+                            if (event.key === "ArrowDown") {
+                              event.preventDefault();
+                              reorder(shiftToken(tokenIds, token.id, 1));
+                            }
+                          }}
+                        >
+                          ⠿
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${token.raw_text} up`}
+                          disabled={index === 0 || reordering}
+                          onClick={() =>
+                            reorder(shiftToken(tokenIds, token.id, -1))
+                          }
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${token.raw_text} down`}
+                          disabled={index === tokens.length - 1 || reordering}
+                          onClick={() =>
+                            reorder(shiftToken(tokenIds, token.id, 1))
+                          }
+                        >
+                          ↓
+                        </button>
+                      </td>
+                    )}
                     <td>
                       {index + 1}.{" "}
                       {decidable ? (
                         <EditToken
                           key={token.raw_text}
                           token={token}
-                          onSaved={() => forget(token.position)}
+                          onSaved={() => forget(token.id)}
                         />
                       ) : (
                         ingredientDisplayName(token.raw_text)
@@ -376,7 +491,7 @@ function SubmissionReview({
                         value={token.resolution}
                         disabled={!editable}
                         onChange={(e) =>
-                          edit(token.position, {
+                          edit(token.id, {
                             resolution: e.target.value,
                             ingredient_id:
                               e.target.value === "matched"
@@ -402,7 +517,7 @@ function SubmissionReview({
                         value={token.ingredient_id}
                         disabled={!editable}
                         onChange={(id) =>
-                          edit(token.position, {
+                          edit(token.id, {
                             ingredient_id: id,
                             resolution: id ? "matched" : "pending",
                           })
@@ -424,7 +539,7 @@ function SubmissionReview({
                             type="button"
                             className="danger"
                             aria-label={`Delete ${token.raw_text}`}
-                            disabled={tokenMutation.pending}
+                            disabled={tokenMutation.pending || reordering}
                             onClick={() =>
                               tokenMutation.run(
                                 () =>
@@ -432,7 +547,7 @@ function SubmissionReview({
                                     p_submission_id: submission.id,
                                     p_position: token.position,
                                   }),
-                                () => forget(token.position),
+                                () => forget(token.id),
                               )
                             }
                           >
@@ -448,6 +563,11 @@ function SubmissionReview({
           </table>
         </div>
         {tokenMutation.feedback}
+        {reorderError && (
+          <span role="alert" className="feedback error">
+            {reorderError}
+          </span>
+        )}
         {editable && <AddToken submission={submission} data={data} />}
       </section>
       {decidable && (
@@ -455,7 +575,7 @@ function SubmissionReview({
           {editable && (
             <button
               className="primary"
-              disabled={mutation.pending || !approvable}
+              disabled={mutation.pending || reordering || !approvable}
               onClick={() =>
                 mutation.run(() =>
                   callRpc("approve_submission", {

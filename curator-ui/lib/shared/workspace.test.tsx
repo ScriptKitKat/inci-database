@@ -18,7 +18,10 @@ import {
   ingredientRows,
   instantAllowed,
   isCurator,
+  applyTokenOrder,
+  moveToken,
   reviewTokens,
+  shiftToken,
   searchIngredients,
   submissionRows,
   syncCosingSource,
@@ -246,7 +249,7 @@ it("review tokens prefer suggestions until the curator edits a position", () => 
   ]);
   expect(
     reviewTokens(tokens, "s", {
-      0: { resolution: "junk", ingredient_id: null },
+      "token-0": { resolution: "junk", ingredient_id: null },
     }).map((t) => [t.position, t.resolution, t.ingredient_id]),
   ).toEqual([
     [0, "junk", null],
@@ -738,4 +741,30 @@ it("ranks exact names, aliases, prefixes and unordered words and excludes merged
     searchIngredients(rows, aliases, "niacinamide b3").map((i) => i.id),
   ).toEqual(["ni"]);
   expect(rows[0].inci_name).toBe("TITANIUM DIOXIDE");
+});
+it("moves a dragged token to the drop target and shifts tokens one step", () => {
+  const ids = ["a", "b", "c", "d"];
+  expect(moveToken(ids, "d", "b")).toEqual(["a", "d", "b", "c"]);
+  expect(moveToken(ids, "a", "c")).toEqual(["b", "c", "a", "d"]);
+  expect(moveToken(ids, "b", "b")).toBe(ids);
+  expect(moveToken(ids, "x", "b")).toBe(ids);
+  expect(shiftToken(ids, "c", -1)).toEqual(["a", "c", "b", "d"]);
+  expect(shiftToken(ids, "c", 1)).toEqual(["a", "b", "d", "c"]);
+  expect(shiftToken(ids, "a", -1)).toBe(ids);
+  expect(shiftToken(ids, "d", 1)).toBe(ids);
+});
+it("applies a saved token order only while it still matches the token set", () => {
+  const tokens = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  expect(applyTokenOrder(tokens, ["c", "a", "b"]).map((t) => t.id)).toEqual([
+    "c",
+    "a",
+    "b",
+  ]);
+  expect(applyTokenOrder(tokens, null)).toBe(tokens);
+  expect(applyTokenOrder(tokens, ["c", "a"])).toBe(tokens);
+  expect(applyTokenOrder(tokens, ["c", "a", "z"])).toBe(tokens);
+  expect(applyTokenOrder([...tokens, { id: "d" }], ["c", "a", "b"])).toEqual([
+    ...tokens,
+    { id: "d" },
+  ]);
 });
