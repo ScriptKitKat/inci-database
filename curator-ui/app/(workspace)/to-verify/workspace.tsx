@@ -5,11 +5,53 @@ import {
   MergeIngredient,
   VerifyIngredient,
 } from "@/components/IngredientDrawer";
+import { renameIngredient } from "@/app/actions";
+import { useMutation } from "@/components/mutations";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
 import { VerifyList } from "./list";
+function RenameIngredient({ ingredient }: { ingredient: Ingredient }) {
+  const [name, setName] = useState(ingredient.inci_name);
+  const [saveAlias, setSaveAlias] = useState(true);
+  const mutation = useMutation();
+  const next = name.trim();
+  const unchanged = !next || next === ingredient.inci_name.trim();
+  return (
+    <form
+      className="stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!unchanged)
+          mutation.run(() => renameIngredient(ingredient.id, next, saveAlias));
+      }}
+    >
+      <label>
+        INCI name
+        <input
+          aria-label="INCI name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={saveAlias}
+          onChange={(event) => setSaveAlias(event.target.checked)}
+        />
+        Save current name as alias
+      </label>
+      <div>
+        <button className="primary" disabled={unchanged || mutation.pending}>
+          {mutation.pending ? "Saving…" : "Save name"}
+        </button>
+      </div>
+      {mutation.feedback}
+    </form>
+  );
+}
 function VerifyCard({
   ingredient,
   data,
@@ -25,6 +67,7 @@ function VerifyCard({
         <h2>{ingredientDisplayName(ingredient.inci_name)}</h2>
         <button onClick={open}>AI Draft / Verify →</button>
       </div>
+      <RenameIngredient key={ingredient.id} ingredient={ingredient} />
       <IngredientReferences ingredient={ingredient} data={data} />
       <VerifyIngredient data={data} ingredient={ingredient} onDraft={open} />
       <MergeIngredient ingredient={ingredient} data={data} />
