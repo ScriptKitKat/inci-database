@@ -1,10 +1,13 @@
-import { loadWorkspace } from "@/lib/server/data";
+import { loadSection, loadWorkspace } from "@/lib/server/data";
+import { DraftsList } from "./list";
 import { DraftsWorkspace } from "./workspace";
+
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{ id?: string }>;
 }) {
-  const [data, params] = await Promise.all([loadWorkspace(), searchParams]);
-  return <DraftsWorkspace data={data} id={params.id} />;
+  const { id } = await searchParams;
+  if (id) return <DraftsWorkspace data={await loadWorkspace()} id={id} />;
+  return <DraftsList data={await loadSection("ai-drafts")} />;
 }

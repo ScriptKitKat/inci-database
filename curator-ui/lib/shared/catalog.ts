@@ -1,5 +1,5 @@
-import { ingredientDisplayName } from "./workspace";
 import type { ProposalItem, Snapshot } from "./types";
+import { ingredientDisplayName } from "./workspace";
 
 export const ratings = ["wowza", "goodie", "neutral", "ew_ew", "unrated"];
 export const tagTypes = [
@@ -249,7 +249,10 @@ export function draftItemPayload(
   return payload;
 }
 
-export function describeProposalItem(item: ProposalItem, data: Snapshot) {
+export function describeProposalItem(
+  item: ProposalItem,
+  data: Pick<Snapshot, "ingredients" | "functions">,
+) {
   const text = (key: string) => String(item[key] ?? "").trim();
   if (!isProposalKind(item.kind)) return item.kind;
   const label = proposalKindLabels[item.kind];
@@ -328,7 +331,16 @@ export const draftSectionLabels: Record<DraftSection, string> = {
 };
 export function missingDraftSections(
   ingredientId: string,
-  data: Snapshot,
+  data: Pick<
+    Snapshot,
+    | "ingredient_notes"
+    | "ingredient_profiles"
+    | "ingredient_functions"
+    | "ingredient_tags"
+    | "ingredient_warnings"
+    | "ingredient_regulations"
+    | "ingredient_interactions"
+  >,
 ): DraftSection[] {
   const notes = data.ingredient_notes.filter(
     (note) => note.ingredient_id === ingredientId,

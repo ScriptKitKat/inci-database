@@ -1,12 +1,12 @@
 "use client";
-import { useId, useState } from "react";
 import type { Ingredient, Snapshot } from "@/lib/shared/types";
 import {
-  ingredientDisplayName,
   ingredientAliasGroups,
   ingredientAliases,
+  ingredientDisplayName,
   searchIngredients,
 } from "@/lib/shared/workspace";
+import { useId, useState } from "react";
 export function IngredientPicker({
   data,
   value,
@@ -16,7 +16,7 @@ export function IngredientPicker({
   label = "Link to ingredient…",
   disabled = false,
 }: {
-  data: Snapshot;
+  data: Pick<Snapshot, "ingredients" | "ingredient_aliases">;
   value: string | null;
   onChange: (id: string | null) => void;
   exclude?: string;

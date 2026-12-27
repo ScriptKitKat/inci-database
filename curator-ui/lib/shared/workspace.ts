@@ -130,14 +130,16 @@ export const historyStatuses = [
 ] as const;
 export type HistoryStatus = (typeof historyStatuses)[number];
 export function submissionRows(
-  data: Snapshot,
+  data: Pick<Snapshot, "submissions">,
   status: "ready" | HistoryStatus,
 ) {
   return data.submissions
     .filter((s) => s.status === status)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
-export function failedSubmissions(data: Snapshot) {
+export function failedSubmissions(
+  data: Pick<Snapshot, "submissions" | "submission_jobs">,
+) {
   return data.submissions
     .filter((s) => s.status === "pending")
     .flatMap((submission) => {
@@ -150,7 +152,9 @@ export function failedSubmissions(data: Snapshot) {
     });
 }
 
-export function processingSubmissions(data: Snapshot) {
+export function processingSubmissions(
+  data: Pick<Snapshot, "submissions" | "submission_jobs">,
+) {
   return data.submissions
     .filter((s) => s.status === "pending")
     .flatMap((submission) => {
@@ -393,7 +397,13 @@ export function auditTouches(row: Audit, entityId: string, drafts: Draft[]) {
   );
 }
 export function ingredientRows(
-  data: Snapshot,
+  data: Pick<
+    Snapshot,
+    | "ingredients"
+    | "ingredient_aliases"
+    | "ingredient_profiles"
+    | "ingredient_drafts"
+  >,
   query: string,
   filter: string,
   sort: string,
