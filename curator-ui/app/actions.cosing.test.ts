@@ -4,6 +4,7 @@ import { autoVerifyCosing } from "./actions";
 const mocks = vi.hoisted(() => ({
   requireCurator: vi.fn(),
   fetchCosingRecord: vi.fn(),
+  searchCosingByName: vi.fn(),
   rpc: vi.fn(),
   from: vi.fn(),
   revalidatePath: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("@/lib/server/session", () => ({
 }));
 vi.mock("@/lib/server/cosing", () => ({
   fetchCosingRecord: mocks.fetchCosingRecord,
+  searchCosingByName: mocks.searchCosingByName,
 }));
 
 const substanceName = "2-Ethylhexyl 4-methoxycinnamate / Octinoxate";
@@ -195,5 +197,76 @@ describe("autoVerifyCosing substance resolution", () => {
       p_id: "ingredient-id",
       p_record: expect.objectContaining({ otherNames: ["octinoxate"] }),
     });
+  });
+});
+
+describe("autoVerifyCosing name lookup", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each(["single", "bulk"])(
+    "verifies by name without a ref in a %s run",
+    async (mode) => {
+      const name = "Camellia Sinensis Leaf Water";
+      setupDb({ name });
+      const record = {
+        substanceId: "55223",
+        inciName: "CAMELLIA SINENSIS LEAF WATER",
+        casNo: null,
+        ecNo: null,
+        functionName: [],
+        otherNames: [],
+      };
+      mocks.searchCosingByName.mockResolvedValueOnce(record);
+      const result = await autoVerifyCosing(
+        mode === "single" ? "ingredient-id" : undefined,
+      );
+      expect(mocks.searchCosingByName).toHaveBeenCalledWith(name);
+      expect(mocks.fetchCosingRecord).not.toHaveBeenCalled();
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.rpc).toHaveBeenCalledWith("apply_cosing_verification", {
+        p_id: "ingredient-id",
+        p_record: record,
+      });
+      expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
+    },
+  );
+
+  it.each(["single", "bulk"])(
+    "reports a failed name lookup in a %s run",
+    async (mode) => {
+      setupDb({ name: "Unknown" });
+      const message =
+        "No exact active CosIng match found; enter a CosIng reference or URL";
+      mocks.searchCosingByName.mockRejectedValueOnce(new Error(message));
+      const result = await autoVerifyCosing(
+        mode === "single" ? "ingredient-id" : undefined,
+      );
+      expect(mocks.searchCosingByName).toHaveBeenCalledWith("Unknown");
+      expect(mocks.fetchCosingRecord).not.toHaveBeenCalled();
+      expect(mocks.rpc).not.toHaveBeenCalled();
+      expect(result).toEqual({ error: `0 verified. Unknown: ${message}` });
+    },
+  );
+
+  it("renames an exact substance name found without a reference", async () => {
+    setupDb();
+    mocks.searchCosingByName.mockResolvedValueOnce({
+      ...resolvedRecord,
+      otherNames: [...resolvedRecord.otherNames],
+    });
+    const result = await autoVerifyCosing("ingredient-id");
+    expect(mocks.searchCosingByName).toHaveBeenCalledWith(substanceName);
+    expect(mocks.rpc).toHaveBeenNthCalledWith(1, "update_ingredient", {
+      p_id: "ingredient-id",
+      p_inci_name: canonicalName,
+      p_cosing_ref_no: null,
+      p_cas_no: "5466-77-3",
+      p_ec_no: "226-775-7",
+    });
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, "apply_cosing_verification", {
+      p_id: "ingredient-id",
+      p_record: ingredientRecord,
+    });
+    expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
   });
 });

@@ -55,7 +55,9 @@ export function VerifyIngredient({
           e.preventDefault();
           mutation.run(
             () =>
-              source.ref.trim() || cosingRefFromUrl(source.url)
+              source.ref.trim() ||
+              cosingRefFromUrl(source.url) ||
+              !source.url.trim()
                 ? autoVerifyCosing(
                     ingredient.id,
                     cosingRefFromText(source.ref) ||
@@ -79,7 +81,6 @@ export function VerifyIngredient({
             Existence source URL
             <input
               type="url"
-              required
               value={source.url}
               onChange={(e) =>
                 setSource(syncCosingSource(source, { url: e.target.value }))
