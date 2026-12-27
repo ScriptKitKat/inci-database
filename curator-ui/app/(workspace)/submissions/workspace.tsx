@@ -1,11 +1,11 @@
 "use client";
+import type { SubmissionDetailData } from "@/lib/shared/detail-data";
 import { callRpc } from "@/app/actions";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { BrandPicker } from "@/components/BrandPicker";
-import { IngredientDrawer } from "@/components/IngredientDrawer";
 import { IngredientPicker } from "@/components/IngredientPicker";
 import { useMutation } from "@/components/mutations";
-import type { BrandChoice, Snapshot, Submission } from "@/lib/shared/types";
+import type { BrandChoice, Submission } from "@/lib/shared/types";
 import {
   applyTokenOrder,
   ingredientDisplayName,
@@ -15,10 +15,9 @@ import {
 } from "@/lib/shared/workspace";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useSubmissionDraft } from "./use-draft";
 import type { DraftToken } from "@/lib/shared/submission-draft/payload";
-import { SubmissionsList } from "./list";
 
 function EditToken({
   token,
@@ -75,7 +74,7 @@ function AddToken({
   data,
 }: {
   onAdd: (text: string, ingredientId: string | null) => void;
-  data: Snapshot;
+  data: SubmissionDetailData;
 }) {
   const [text, setText] = useState("");
   const [ingredientId, setIngredientId] = useState<string | null>(null);
@@ -120,7 +119,7 @@ function RejectPanel({
   beforeDecision,
 }: {
   submission: Submission;
-  data: Snapshot;
+  data: SubmissionDetailData;
   suggestedDuplicate: string | null;
   beforeDecision: () => Promise<boolean>;
 }) {
@@ -202,9 +201,11 @@ function RejectPanel({
 function SubmissionReview({
   submission,
   data,
+  children,
 }: {
   submission: Submission;
-  data: Snapshot;
+  data: SubmissionDetailData;
+  children?: ReactNode;
 }) {
   const initial = useMemo(() => {
     const existing = data.brands.find(
@@ -238,7 +239,6 @@ function SubmissionReview({
   const { brand, productName, barcode, tokens } = draft.draft;
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [drawer, setDrawer] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const tokenMutation = useMutation();
   const tokenIds = tokens.map((t) => t.id);
@@ -360,19 +360,23 @@ function SubmissionReview({
           .sort((a, b) => a.sort_order - b.sort_order)
           .map((p) => (
             <figure key={p.storage_path}>
-              <a href={p.url} target="_blank" rel="noreferrer">
-                <Image
-                  unoptimized
-                  width={480}
-                  height={320}
-                  src={p.url ?? ""}
-                  alt={
-                    p.sort_order === 0
-                      ? "Front photo"
-                      : "Ingredient label photo"
-                  }
-                />
-              </a>
+              {p.url ? (
+                <a href={p.url} target="_blank" rel="noreferrer">
+                  <Image
+                    unoptimized
+                    width={480}
+                    height={320}
+                    src={p.url}
+                    alt={
+                      p.sort_order === 0
+                        ? "Front photo"
+                        : "Ingredient label photo"
+                    }
+                  />
+                </a>
+              ) : (
+                <p className="notice">Photo unavailable</p>
+              )}
               <figcaption>
                 {p.sort_order === 0 ? "Front" : "Ingredient label"}
               </figcaption>
@@ -595,12 +599,13 @@ function SubmissionReview({
                     <td>
                       <div className="row">
                         {ingredient && (
-                          <button
-                            type="button"
-                            onClick={() => setDrawer(ingredient.id)}
+                          <Link
+                            href={`/submissions?id=${submission.id}&ingredient=${ingredient.id}`}
+                            prefetch={false}
+                            scroll={false}
                           >
                             AI Draft / Verify →
-                          </button>
+                          </Link>
                         )}
                         {editable && (
                           <button
@@ -678,27 +683,25 @@ function SubmissionReview({
       )}
       <h2>Activity</h2>
       <ActivityTimeline data={data} entityId={submission.id} />
-      {drawer && (
-        <IngredientDrawer
-          id={drawer}
-          data={data}
-          onClose={() => setDrawer(null)}
-        />
-      )}
+      {children}
     </fieldset>
   );
 }
 export function SubmissionsWorkspace({
   data,
   id,
+  children,
 }: {
-  data: Snapshot;
-  id?: string;
+  data: SubmissionDetailData;
+  id: string;
+  children?: ReactNode;
 }) {
   const selected = data.submissions.find((s) => s.id === id);
   if (selected)
     return (
-      <SubmissionReview key={selected.id} submission={selected} data={data} />
+      <SubmissionReview key={selected.id} submission={selected} data={data}>
+        {children}
+      </SubmissionReview>
     );
-  return <SubmissionsList data={data} />;
+  return null;
 }

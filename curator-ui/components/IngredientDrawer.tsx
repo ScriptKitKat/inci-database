@@ -1,9 +1,10 @@
 "use client";
+import type { IngredientDetailData } from "@/lib/shared/detail-data";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState } from "react";
 import { autoVerifyCosing, callRpc, runDrafts } from "@/app/actions";
-import type { Ingredient, Snapshot } from "@/lib/shared/types";
+import type { Ingredient } from "@/lib/shared/types";
 import {
   cosingRefFromText,
   cosingRefFromUrl,
@@ -26,7 +27,7 @@ export function VerifyIngredient({
 }: {
   ingredient: Ingredient;
   onDraft?: () => void;
-  data: Snapshot;
+  data: IngredientDetailData;
 }) {
   const [source, setSource] = useState<CosingSource>(() =>
     syncCosingSource(
@@ -122,7 +123,7 @@ export function MergeIngredient({
   data,
 }: {
   ingredient: Ingredient;
-  data: Snapshot;
+  data: IngredientDetailData;
 }) {
   const [target, setTarget] = useState<string | null>(null);
   const mutation = useMutation();
@@ -166,7 +167,7 @@ export function IngredientReferences({
   data,
 }: {
   ingredient: Ingredient;
-  data: Snapshot;
+  data: IngredientDetailData;
 }) {
   const formulas = new Set(
     data.product_ingredients
@@ -236,7 +237,7 @@ export function IngredientDrawer({
   onClose,
 }: {
   id: string;
-  data: Snapshot;
+  data: IngredientDetailData;
   onClose: () => void;
 }) {
   const ingredient = data.ingredients.find((i) => i.id === id);

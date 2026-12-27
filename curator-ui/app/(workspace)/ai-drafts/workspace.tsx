@@ -1,10 +1,16 @@
 "use client";
+import type { DraftDetailData } from "@/lib/shared/detail-data";
 import { DraftEditor } from "@/components/DraftEditor";
-import type { Snapshot } from "@/lib/shared/types";
+
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
-import { DraftsList } from "./list";
-export function DraftsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
+export function DraftsWorkspace({
+  data,
+  id,
+}: {
+  data: DraftDetailData;
+  id: string;
+}) {
   const pending = data.ingredient_drafts
     .filter((d) => d.status === "pending")
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -25,5 +31,5 @@ export function DraftsWorkspace({ data, id }: { data: Snapshot; id?: string }) {
         <DraftEditor draft={selectedDraft} data={data} />
       </>
     );
-  return <DraftsList data={data} />;
+  return null;
 }

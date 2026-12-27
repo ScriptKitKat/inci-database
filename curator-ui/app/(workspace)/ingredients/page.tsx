@@ -1,4 +1,4 @@
-import { loadSection, loadWorkspace } from "@/lib/server/data";
+import { loadSection, loadIngredientDetail } from "@/lib/server/data";
 import { IngredientsList } from "./list";
 import { IngredientsWorkspace } from "./workspace";
 
@@ -8,6 +8,9 @@ export default async function Page({
   searchParams: Promise<{ id?: string }>;
 }) {
   const { id } = await searchParams;
-  if (id) return <IngredientsWorkspace data={await loadWorkspace()} id={id} />;
+  if (id)
+    return (
+      <IngredientsWorkspace data={await loadIngredientDetail(id)} id={id} />
+    );
   return <IngredientsList data={await loadSection("ingredients")} />;
 }

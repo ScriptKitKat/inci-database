@@ -481,3 +481,58 @@ it("flushes on unmount alone and Save draft saves without approval", async () =>
   await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2));
   expect(approveSubmissionDraft).not.toHaveBeenCalled();
 });
+
+it("renders unavailable photos without broken images and still approves a submission", async () => {
+  const data = submissionFixture();
+  data.submission_tokens[2] = {
+    ...data.submission_tokens[2],
+    ingredient_id: "retinol",
+    resolution: "matched",
+  };
+  data.submission_photos = [
+    {
+      submission_id: "submission",
+      storage_path: "front.jpg",
+      sort_order: 0,
+      url: null,
+    },
+    { submission_id: "submission", storage_path: "label.jpg", sort_order: 1 },
+  ];
+  render(<SubmissionsWorkspace data={data} id="submission" />);
+  expect(screen.getAllByText("Photo unavailable")).toHaveLength(2);
+  expect(screen.queryAllByRole("img")).toHaveLength(0);
+  expect(screen.getByText("Front", { selector: "figcaption" })).toBeTruthy();
+  expect(
+    screen.getByText("Ingredient label", { selector: "figcaption" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(approveSubmissionDraft).toHaveBeenCalledTimes(1));
+});
+
+it("opens ingredient review through a scoped route while preserving local submission edits", () => {
+  const data = submissionFixture();
+  data.submission_tokens[2] = {
+    ...data.submission_tokens[2],
+    ingredient_id: "retinol",
+    resolution: "matched",
+  };
+  const view = render(<SubmissionsWorkspace data={data} id="submission" />);
+  expect(
+    screen
+      .getByRole("link", { name: "AI Draft / Verify →" })
+      .getAttribute("href"),
+  ).toBe("/submissions?id=submission&ingredient=retinol");
+  fireEvent.change(screen.getByRole("textbox", { name: "Product name" }), {
+    target: { value: "Unsaved product name" },
+  });
+  view.rerender(
+    <SubmissionsWorkspace data={data} id="submission">
+      <div role="dialog">Ingredient review</div>
+    </SubmissionsWorkspace>,
+  );
+  expect(screen.getByRole("dialog").textContent).toBe("Ingredient review");
+  expect(screen.getByRole("textbox", { name: "Product name" })).toHaveProperty(
+    "value",
+    "Unsaved product name",
+  );
+});

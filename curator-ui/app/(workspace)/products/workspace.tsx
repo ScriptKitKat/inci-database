@@ -1,18 +1,24 @@
 "use client";
+import type { ProductDetailData } from "@/lib/shared/detail-data";
 import { callRpc } from "@/app/actions";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { DeleteRecord } from "@/components/DeleteRecord";
 import { FormulaEditor } from "@/components/FormulaEditor";
 import { useMutation } from "@/components/mutations";
-import type { Formula, Product, Snapshot } from "@/lib/shared/types";
+import type { Formula, Product } from "@/lib/shared/types";
 import { formulaPayload } from "@/lib/shared/workspace";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { ProductsList } from "./list";
 
 import { ProductForm } from "./product-form";
-function FormulaView({ formula, data }: { formula: Formula; data: Snapshot }) {
+function FormulaView({
+  formula,
+  data,
+}: {
+  formula: Formula;
+  data: ProductDetailData;
+}) {
   const [items, setItems] = useState(
     data.product_ingredients
       .filter((pi) => pi.formula_id === formula.id)
@@ -58,7 +64,7 @@ function ProductDetail({
   data,
 }: {
   product: Product;
-  data: Snapshot;
+  data: ProductDetailData;
 }) {
   const formulas = data.product_formulas
     .filter((f) => f.product_id === product.id)
@@ -130,11 +136,11 @@ export function ProductsWorkspace({
   data,
   id,
 }: {
-  data: Snapshot;
-  id?: string;
+  data: ProductDetailData;
+  id: string;
 }) {
   const product = data.products.find((p) => p.id === id);
   if (product)
     return <ProductDetail key={product.id} product={product} data={data} />;
-  return <ProductsList data={data} />;
+  return null;
 }

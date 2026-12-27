@@ -1,4 +1,5 @@
 "use client";
+import type { IngredientDetailData } from "@/lib/shared/detail-data";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
 import { useState, type ComponentProps, type ReactNode } from "react";
@@ -8,7 +9,6 @@ import type {
   Interaction,
   Note,
   Regulation,
-  Snapshot,
   Warning,
 } from "@/lib/shared/types";
 import {
@@ -23,12 +23,12 @@ import {
 import { IngredientPicker } from "./IngredientPicker";
 import { RpcButton, RpcForm, useMutation, type Field } from "./mutations";
 
-type Props = { ingredient: Ingredient; data: Snapshot };
+type Props = { ingredient: Ingredient; data: IngredientDetailData };
 
-function sourceUrl(data: Snapshot, id: string | null | undefined) {
+function sourceUrl(data: IngredientDetailData, id: string | null | undefined) {
   return data.sources.find((s) => s.id === id)?.url ?? "";
 }
-function sourceField(data: Snapshot, id?: string | null): Field {
+function sourceField(data: IngredientDetailData, id?: string | null): Field {
   return {
     name: "p_source_url",
     label: "Source URL (optional)",
@@ -36,7 +36,13 @@ function sourceField(data: Snapshot, id?: string | null): Field {
     value: sourceUrl(data, id),
   };
 }
-function SourceLink({ data, id }: { data: Snapshot; id: string | null }) {
+function SourceLink({
+  data,
+  id,
+}: {
+  data: IngredientDetailData;
+  id: string | null;
+}) {
   const url = sourceUrl(data, id);
   return url ? (
     <a href={url} target="_blank" rel="noreferrer">

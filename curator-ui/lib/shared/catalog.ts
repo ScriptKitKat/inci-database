@@ -201,7 +201,7 @@ function validDate(value: string) {
 
 export function draftItemPayload(
   item: ProposalItem,
-  data: Snapshot,
+  data: Pick<Snapshot, "ingredients" | "functions">,
   ingredientId: string,
 ): ProposalItem | string {
   const kind = item.kind;

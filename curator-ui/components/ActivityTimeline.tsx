@@ -1,6 +1,6 @@
 "use client";
 import type { SectionData } from "@/lib/shared/section-data";
-import type { Audit } from "@/lib/shared/types";
+import type { Audit, Snapshot } from "@/lib/shared/types";
 import {
   auditIngredientId,
   auditTouches,
@@ -10,14 +10,17 @@ import {
 import Link from "next/link";
 import { RpcButton } from "./mutations";
 
-function target(row: Audit, data: SectionData<"activity">) {
-  const ingredientId = auditIngredientId(row, data.ingredient_drafts);
+type ActivityData = Pick<Snapshot, "audit_log"> &
+  Partial<Omit<SectionData<"activity">, "audit_log">>;
+
+function target(row: Audit, data: ActivityData) {
+  const ingredientId = auditIngredientId(row, data.ingredient_drafts ?? []);
   if (ingredientId)
     return {
       path: "ingredients",
       id: ingredientId,
       name: ingredientDisplayName(
-        data.ingredients.find((i) => i.id === ingredientId)?.inci_name ?? "",
+        data.ingredients?.find((i) => i.id === ingredientId)?.inci_name ?? "",
       ),
     };
   const paths: Record<string, string> = {
@@ -29,18 +32,12 @@ function target(row: Audit, data: SectionData<"activity">) {
     path: paths[row.entity_type],
     id: row.entity_id,
     name:
-      data.products.find((p) => p.id === row.entity_id)?.name ??
-      data.brands.find((b) => b.id === row.entity_id)?.name ??
-      data.submissions.find((s) => s.id === row.entity_id)?.product_name,
+      data.products?.find((p) => p.id === row.entity_id)?.name ??
+      data.brands?.find((b) => b.id === row.entity_id)?.name ??
+      data.submissions?.find((s) => s.id === row.entity_id)?.product_name,
   };
 }
-function UndoControl({
-  row,
-  data,
-}: {
-  row: Audit;
-  data: SectionData<"activity">;
-}) {
+function UndoControl({ row, data }: { row: Audit; data: ActivityData }) {
   const state = auditUndoState(row, data.audit_log);
   if (state === "reversible")
     return (
@@ -58,13 +55,13 @@ export function ActivityTimeline({
   entityId,
   entityType,
 }: {
-  data: SectionData<"activity">;
+  data: ActivityData;
   entityId?: string;
   entityType?: string;
 }) {
   const rows = data.audit_log.filter(
     (a) =>
-      (!entityId || auditTouches(a, entityId, data.ingredient_drafts)) &&
+      (!entityId || auditTouches(a, entityId, data.ingredient_drafts ?? [])) &&
       (!entityType || a.entity_type === entityType),
   );
   return (

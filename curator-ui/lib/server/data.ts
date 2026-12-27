@@ -3,6 +3,18 @@ import {
   type Section,
   type SectionData,
 } from "@/lib/shared/section-data";
+import {
+  ingredientChildTables,
+  ingredientDetailTables,
+  productDetailTables,
+  submissionDetailTables,
+  type BrandDetailData,
+  type DraftDetailData,
+  type IngredientDetailData,
+  type ProductDetailData,
+  type SubmissionDetailData,
+} from "@/lib/shared/detail-data";
+import { notFound } from "next/navigation";
 import type { Snapshot } from "@/lib/shared/types";
 import "server-only";
 import { requireCurator } from "./session";
@@ -136,14 +148,30 @@ const orders: Partial<Record<keyof Snapshot, readonly string[]>> = {
   ingredient_functions: ["ingredient_id", "function_id"],
 };
 
+type Client = Awaited<ReturnType<typeof requireCurator>>["client"];
+type Filter =
+  | { column: string; value: string }
+  | { column: string; values: string[] }
+  | { column: string; pattern: string }
+  | { or: string };
+type Filters = Partial<Record<keyof Snapshot, readonly Filter[]>>;
+
 async function loadTables<K extends keyof Snapshot>(
-  client: Awaited<ReturnType<typeof requireCurator>>["client"],
+  client: Client,
   tables: readonly K[],
   section?: Section,
+  filters: Filters = {},
 ): Promise<Pick<Snapshot, K>> {
   const entries = await Promise.all(
     tables.map(async (table) => {
       const rows: unknown[] = [];
+      const tableFilters = filters[table] ?? [];
+      if (
+        tableFilters.some(
+          (filter) => "values" in filter && !filter.values.length,
+        )
+      )
+        return [table, rows];
       for (let offset = 0; ; offset += 1000) {
         let query = client.from(table).select(columns[table].join(","));
         if (table === "audit_log" && section === "to-verify")
@@ -153,6 +181,14 @@ async function loadTables<K extends keyof Snapshot>(
           (section === "ingredients" || section === "ai-drafts")
         )
           query = query.eq("status", "pending");
+        for (const filter of tableFilters) {
+          if ("or" in filter) query = query.or(filter.or);
+          else if ("values" in filter)
+            query = query.in(filter.column, filter.values);
+          else if ("pattern" in filter)
+            query = query.ilike(filter.column, filter.pattern);
+          else query = query.eq(filter.column, filter.value);
+        }
         for (const column of orders[table] ?? ["id"])
           query = query.order(column);
         const { data, error } = await query.range(offset, offset + 999);
@@ -181,25 +217,217 @@ export async function loadSection<S extends Section>(
   );
 }
 
-export async function loadWorkspace(): Promise<Snapshot> {
+function validateId(id: string) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  )
+    notFound();
+}
+
+export async function loadSubmissionDetail(
+  id: string,
+): Promise<SubmissionDetailData> {
+  validateId(id);
   const { client } = await requireCurator();
-  const snapshot = await loadTables(
-    client,
-    Object.keys(columns) as (keyof Snapshot)[],
-  );
-  snapshot.submission_photos = await Promise.all(
-    snapshot.submission_photos.map(async (photo) => {
-      const { data, error } = await client.storage
-        .from("product-submission-photos")
-        .createSignedUrl(photo.storage_path, 3600);
-      if (error) throw new Error("Submission photo could not be signed");
-      return { ...photo, url: data.signedUrl };
-    }),
-  );
-  snapshot.product_images = snapshot.product_images.map((photo) => ({
+  const data = await loadTables(client, submissionDetailTables, undefined, {
+    submissions: [{ column: "id", value: id }],
+    submission_tokens: [{ column: "submission_id", value: id }],
+    submission_jobs: [{ column: "submission_id", value: id }],
+    submission_photos: [{ column: "submission_id", value: id }],
+    audit_log: [{ column: "entity_id", value: id }],
+  });
+  if (!data.submissions.length) notFound();
+  if (data.submission_photos.length) {
+    const { data: signed, error } = await client.storage
+      .from("product-submission-photos")
+      .createSignedUrls(
+        data.submission_photos.map((photo) => photo.storage_path),
+        3600,
+      );
+    const urls = new Map(
+      error ? [] : signed?.map((photo) => [photo.path, photo.signedUrl]),
+    );
+    data.submission_photos = data.submission_photos.map((photo) => ({
+      ...photo,
+      url: urls.get(photo.storage_path) || null,
+    }));
+  }
+  return data;
+}
+
+export async function loadProductDetail(
+  id: string,
+): Promise<ProductDetailData> {
+  validateId(id);
+  const { client } = await requireCurator();
+  const data = await loadTables(client, productDetailTables, undefined, {
+    products: [{ column: "id", value: id }],
+    product_formulas: [{ column: "product_id", value: id }],
+    product_images: [{ column: "product_id", value: id }],
+    audit_log: [{ column: "entity_id", value: id }],
+  });
+  if (!data.products.length) notFound();
+  const items = await loadTables(client, ["product_ingredients"], undefined, {
+    product_ingredients: [
+      {
+        column: "formula_id",
+        values: data.product_formulas.map((formula) => formula.id),
+      },
+    ],
+  });
+  data.product_images = data.product_images.map((photo) => ({
     ...photo,
     url: client.storage.from("product-images").getPublicUrl(photo.storage_path)
       .data.publicUrl,
   }));
-  return snapshot;
+  return { ...data, ...items };
+}
+
+export async function loadBrandDetail(id: string): Promise<BrandDetailData> {
+  validateId(id);
+  const { client } = await requireCurator();
+  const data = await loadTables(
+    client,
+    ["brands", "products", "audit_log"],
+    undefined,
+    {
+      brands: [{ column: "id", value: id }],
+      products: [{ column: "brand_id", value: id }],
+      audit_log: [{ column: "entity_id", value: id }],
+    },
+  );
+  if (!data.brands.length) notFound();
+  return data;
+}
+
+export async function loadDraftDetail(id: string): Promise<DraftDetailData> {
+  validateId(id);
+  const { client } = await requireCurator();
+  const data = await loadTables(
+    client,
+    ["ingredient_drafts", "ingredients", "ingredient_aliases", "functions"],
+    undefined,
+    {
+      ingredient_drafts: [
+        { column: "id", value: id },
+        { column: "status", value: "pending" },
+      ],
+    },
+  );
+  if (!data.ingredient_drafts.length) notFound();
+  return data;
+}
+
+async function loadIngredientData(
+  id: string,
+  activity: boolean,
+): Promise<IngredientDetailData> {
+  validateId(id);
+  const { client } = await requireCurator();
+  const filters: Filters = Object.fromEntries(
+    ingredientChildTables.map((table) => [
+      table,
+      [{ column: "ingredient_id", value: id }],
+    ]),
+  );
+  filters.ingredient_interactions = [
+    { or: `ingredient_a_id.eq.${id},ingredient_b_id.eq.${id}` },
+  ];
+  filters.submission_tokens = [
+    { or: `ingredient_id.eq.${id},suggested_ingredient_id.eq.${id}` },
+  ];
+  const data = await loadTables(
+    client,
+    ingredientDetailTables,
+    undefined,
+    filters,
+  );
+  const ingredient = data.ingredients.find((row) => row.id === id);
+  if (!ingredient) notFound();
+  const name = ingredient.inci_name.trim().replace(/[\\%_]/g, "\\$&");
+  const [references, cache] = await Promise.all([
+    loadTables(client, ["product_formulas", "submissions"], undefined, {
+      product_formulas: [
+        {
+          column: "id",
+          values: [
+            ...new Set(data.product_ingredients.map((item) => item.formula_id)),
+          ],
+        },
+      ],
+      submissions: [
+        {
+          column: "id",
+          values: [
+            ...new Set(
+              data.submission_tokens.map((token) => token.submission_id),
+            ),
+          ],
+        },
+      ],
+    }),
+    loadTables(client, ["audit_log"], undefined, {
+      audit_log: [
+        { column: "entity_type", value: "cosing_lookup" },
+        { column: "after->>name", pattern: `%${name}%` },
+      ],
+    }),
+  ]);
+  cache.audit_log = cache.audit_log.filter(
+    (row) =>
+      String(row.after?.name).trim().toLowerCase() ===
+      ingredient.inci_name.trim().toLowerCase(),
+  );
+  const products = await loadTables(client, ["products"], undefined, {
+    products: [
+      {
+        column: "id",
+        values: [
+          ...new Set(
+            references.product_formulas.map((formula) => formula.product_id),
+          ),
+        ],
+      },
+    ],
+  });
+  if (activity) {
+    const draftIds = data.ingredient_drafts.map((draft) => draft.id);
+    draftIds.forEach(validateId);
+    const audit = await loadTables(client, ["audit_log"], undefined, {
+      audit_log: [
+        {
+          or: [
+            `entity_id.eq.${id}`,
+            `after->>ingredient_id.eq.${id}`,
+            `before->>ingredient_id.eq.${id}`,
+            `after->>ingredient_a_id.eq.${id}`,
+            `before->>ingredient_a_id.eq.${id}`,
+            `after->>ingredient_b_id.eq.${id}`,
+            `before->>ingredient_b_id.eq.${id}`,
+            ...(draftIds.length
+              ? [`entity_id.in.(${draftIds.join(",")})`]
+              : []),
+          ].join(","),
+        },
+      ],
+    });
+    cache.audit_log = [
+      ...new Map(
+        [...cache.audit_log, ...audit.audit_log].map((row) => [row.id, row]),
+      ).values(),
+    ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+  return { ...data, ...references, ...products, ...cache };
+}
+
+export async function loadVerifyDetail(
+  id: string,
+): Promise<IngredientDetailData> {
+  return loadIngredientData(id, false);
+}
+
+export async function loadIngredientDetail(
+  id: string,
+): Promise<IngredientDetailData> {
+  return loadIngredientData(id, true);
 }
