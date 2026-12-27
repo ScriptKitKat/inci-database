@@ -4,28 +4,30 @@ import { ActivityTimeline } from "@/components/ActivityTimeline";
 import { BrandPicker } from "@/components/BrandPicker";
 import { IngredientDrawer } from "@/components/IngredientDrawer";
 import { IngredientPicker } from "@/components/IngredientPicker";
-import { RpcButton, RpcForm, useMutation } from "@/components/mutations";
-import type {
-  BrandChoice,
-  Snapshot,
-  Submission,
-  Token,
-} from "@/lib/shared/types";
+import { useMutation } from "@/components/mutations";
+import type { BrandChoice, Snapshot, Submission } from "@/lib/shared/types";
 import {
   applyTokenOrder,
-  brandPayload,
   ingredientDisplayName,
   moveToken,
   reviewTokens,
   shiftToken,
-  type TokenEdit,
 } from "@/lib/shared/workspace";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useSubmissionDraft } from "./use-draft";
+import type { DraftToken } from "@/lib/shared/submission-draft/payload";
 import { SubmissionsList } from "./list";
 
-function EditToken({ token, onSaved }: { token: Token; onSaved: () => void }) {
+function EditToken({
+  token,
+  onSaved,
+}: {
+  token: DraftToken;
+  onSaved: (text: string) => void;
+}) {
+  const [text, setText] = useState(token.raw_text);
   const [editing, setEditing] = useState(false);
   if (!editing)
     return (
@@ -38,39 +40,45 @@ function EditToken({ token, onSaved }: { token: Token; onSaved: () => void }) {
     );
   return (
     <div>
-      <RpcForm
-        name="update_submission_token_text"
-        params={{ p_token_id: token.id }}
-        fields={[
-          {
-            name: "p_raw_text",
-            label: "Ingredient label text",
-            value: token.raw_text,
-            required: true,
-          },
-        ]}
-        label="Save label"
-        onSaved={() => {
-          onSaved();
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!text.trim()) return;
+          onSaved(text.trim());
           setEditing(false);
         }}
-      />
-      <button type="button" onClick={() => setEditing(false)}>
+      >
+        <label>
+          Ingredient label text
+          <input
+            value={text}
+            required
+            onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+        <button type="submit">Save label</button>
+      </form>
+      <button
+        type="button"
+        onClick={() => {
+          setText(token.raw_text);
+          setEditing(false);
+        }}
+      >
         Cancel
       </button>
     </div>
   );
 }
 function AddToken({
-  submission,
+  onAdd,
   data,
 }: {
-  submission: Submission;
+  onAdd: (text: string, ingredientId: string | null) => void;
   data: Snapshot;
 }) {
   const [text, setText] = useState("");
   const [ingredientId, setIngredientId] = useState<string | null>(null);
-  const mutation = useMutation();
   const rawText =
     text.trim() ||
     data.ingredients.find((i) => i.id === ingredientId)?.inci_name ||
@@ -92,27 +100,16 @@ function AddToken({
         />
         <button
           type="button"
-          disabled={!rawText || mutation.pending}
-          onClick={() =>
-            mutation.run(
-              () =>
-                callRpc("add_submission_token", {
-                  p_submission_id: submission.id,
-                  p_raw_text: rawText,
-                  p_ingredient_id: ingredientId,
-                  p_resolution: ingredientId ? "matched" : "new",
-                }),
-              () => {
-                setText("");
-                setIngredientId(null);
-              },
-            )
-          }
+          disabled={!rawText}
+          onClick={() => {
+            onAdd(rawText, ingredientId);
+            setText("");
+            setIngredientId(null);
+          }}
         >
           + Add ingredient
         </button>
       </div>
-      {mutation.feedback}
     </div>
   );
 }
@@ -120,11 +117,21 @@ function RejectPanel({
   submission,
   data,
   suggestedDuplicate,
+  beforeDecision,
 }: {
   submission: Submission;
   data: Snapshot;
   suggestedDuplicate: string | null;
+  beforeDecision: () => Promise<boolean>;
 }) {
+  const mutation = useMutation();
+  const [reason, setReason] = useState("");
+  const decide = (params: Record<string, unknown>) =>
+    mutation.run(async () => {
+      if (!(await beforeDecision()))
+        return { error: "Save the draft before deciding this submission" };
+      return callRpc("decide_submission", { p_id: submission.id, ...params });
+    });
   const [duplicateId, setDuplicateId] = useState(suggestedDuplicate ?? "");
   const [query, setQuery] = useState("");
   const products = data.products.filter(
@@ -136,14 +143,22 @@ function RejectPanel({
   return (
     <section className="panel">
       <h3>Reject submission</h3>
-      <RpcForm
-        name="decide_submission"
-        params={{ p_id: submission.id, p_status: "rejected" }}
-        fields={[
-          { name: "p_reason", label: "Rejection reason", required: true },
-        ]}
-        label="Reject submission"
-      />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          decide({ p_status: "rejected", p_reason: reason });
+        }}
+      >
+        <label>
+          Rejection reason
+          <input
+            value={reason}
+            required
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
+        <button disabled={mutation.pending}>Reject submission</button>
+      </form>
       <h3>Already in database (duplicate)</h3>
       <input
         aria-label="Search existing products"
@@ -169,19 +184,18 @@ function RejectPanel({
         {!products.length && <small>No matching products.</small>}
       </div>
       {duplicateId ? (
-        <RpcButton
-          name="decide_submission"
-          params={{
-            p_id: submission.id,
-            p_status: "duplicate",
-            p_product_id: duplicateId,
-          }}
+        <button
+          disabled={mutation.pending}
+          onClick={() =>
+            decide({ p_status: "duplicate", p_product_id: duplicateId })
+          }
         >
           Already in database (duplicate)
-        </RpcButton>
+        </button>
       ) : (
         <small>Pick the existing product to mark this as a duplicate.</small>
       )}
+      {mutation.feedback}
     </section>
   );
 }
@@ -192,61 +206,89 @@ function SubmissionReview({
   submission: Submission;
   data: Snapshot;
 }) {
-  const existing = data.brands.find(
-    (b) => b.name.toLowerCase() === submission.brand_name.toLowerCase(),
-  );
-  const [brand, setBrand] = useState<BrandChoice | null>(
-    existing ? { id: existing.id } : { name: submission.brand_name },
-  );
-  const [edits, setEdits] = useState<Record<string, TokenEdit>>({});
-  const [order, setOrder] = useState<string[] | null>(null);
+  const initial = useMemo(() => {
+    const existing = data.brands.find(
+      (b) => b.name.toLowerCase() === submission.brand_name.toLowerCase(),
+    );
+    const identity = submission.curator_draft;
+    return {
+      brand: identity
+        ? identity.brand
+        : existing
+          ? { id: existing.id }
+          : { name: submission.brand_name },
+      productName: identity?.productName ?? submission.product_name,
+      barcode:
+        identity?.barcode ??
+        data.products.find((p) => p.id === submission.product_id)?.barcode ??
+        "",
+      tokens: reviewTokens(data.submission_tokens, submission.id).map(
+        (token, position) => ({
+          id: token.id,
+          position,
+          raw_text: token.raw_text,
+          resolution: token.resolution,
+          ingredient_id: token.ingredient_id,
+          is_optional: token.evidence?.is_optional ?? false,
+        }),
+      ),
+    };
+  }, [data, submission]);
+  const draft = useSubmissionDraft(submission.id, initial);
+  const { brand, productName, barcode, tokens } = draft.draft;
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [reorderError, setReorderError] = useState("");
-  const [reordering, setReordering] = useState(false);
-  const [productName, setProductName] = useState(submission.product_name);
-  const [barcode, setBarcode] = useState(
-    data.products.find((p) => p.id === submission.product_id)?.barcode ?? "",
-  );
   const [drawer, setDrawer] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
-  const mutation = useMutation();
   const tokenMutation = useMutation();
-  const baseTokens = reviewTokens(data.submission_tokens, submission.id, edits);
-  const orderedTokens = applyTokenOrder(baseTokens, order);
-  const tokens =
-    orderedTokens === baseTokens
-      ? baseTokens
-      : orderedTokens.map((token, position) => ({ ...token, position }));
   const tokenIds = tokens.map((t) => t.id);
-  const reorder = async (next: string[]) => {
-    if (next.join() === tokenIds.join() || reordering) return;
-    const previous = order;
-    setOrder(next);
-    setReorderError("");
-    setReordering(true);
-    try {
-      const result = await callRpc("reorder_submission_tokens", {
-        p_submission_id: submission.id,
-        p_token_ids: next,
-      });
-      if (result.error) {
-        setOrder(previous);
-        setReorderError(result.error);
-      }
-    } catch (error) {
-      setOrder(previous);
-      setReorderError(error instanceof Error ? error.message : "Action failed");
-    } finally {
-      setReordering(false);
-    }
-  };
-  const edit = (id: string, change: TokenEdit) =>
-    setEdits((current) => ({ ...current, [id]: change }));
-  const forget = (id: string) =>
-    setEdits((current) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)),
+  const updateTokens = (next: DraftToken[]) =>
+    draft.update({
+      ...draft.draft,
+      tokens: next.map((token, position) => ({ ...token, position })),
+    });
+  const reorder = (next: string[]) =>
+    updateTokens(applyTokenOrder(tokens, next));
+  const edit = (id: string, change: Partial<DraftToken>) =>
+    updateTokens(
+      tokens.map((token) =>
+        token.id === id ? { ...token, ...change } : token,
+      ),
     );
+  const label = (id: string, raw_text: string) => {
+    const ingredient = data.ingredients.find(
+      (ingredient) =>
+        !ingredient.merged_into_id &&
+        ingredient.inci_name.toLowerCase() === raw_text.toLowerCase(),
+    );
+    edit(id, {
+      raw_text,
+      ingredient_id: ingredient?.id ?? null,
+      resolution: ingredient ? "matched" : "pending",
+    });
+  };
+  const duplicateNames = tokens
+    .filter(
+      (token, index) =>
+        token.resolution !== "junk" &&
+        ((token.resolution === "new" &&
+          data.ingredients.some(
+            (ingredient) =>
+              ingredient.inci_name.toLowerCase() ===
+              token.raw_text.trim().toLowerCase(),
+          )) ||
+          tokens
+            .slice(0, index)
+            .some(
+              (other) =>
+                other.resolution !== "junk" &&
+                ((token.ingredient_id &&
+                  other.ingredient_id === token.ingredient_id) ||
+                  other.raw_text.trim().toLowerCase() ===
+                    token.raw_text.trim().toLowerCase()),
+            )),
+    )
+    .map((token) => token.raw_text);
   const duplicate = data.audit_log.find(
     (a) => a.entity_id === submission.id && a.action === "suggest_duplicate",
   )?.after?.product_id;
@@ -254,6 +296,7 @@ function SubmissionReview({
   const editable = submission.status === "ready";
   const decidable = ["ready", "pending"].includes(submission.status);
   const approvable =
+    !duplicateNames.length &&
     !!brand &&
     !!productName.trim() &&
     tokens.length > 0 &&
@@ -263,7 +306,10 @@ function SubmissionReview({
         (t.resolution === "matched" && !t.ingredient_id),
     );
   return (
-    <>
+    <fieldset
+      disabled={draft.approving}
+      style={{ border: 0, padding: 0, minWidth: 0 }}
+    >
       <Link href="/submissions">← All submissions</Link>
       <header className="toolbar">
         <div>
@@ -279,6 +325,27 @@ function SubmissionReview({
           {new Date(submission.created_at).toLocaleDateString()}
         </span>
       </header>
+      <div className="row" role="status">
+        {draft.saving
+          ? "Saving…"
+          : draft.dirty
+            ? "Unsaved edits"
+            : "Draft saved"}
+        {draft.dirty && (
+          <button
+            type="button"
+            disabled={draft.saving}
+            onClick={() => void draft.flush()}
+          >
+            Save draft
+          </button>
+        )}
+      </div>
+      {draft.error && (
+        <p role="alert" className="feedback error">
+          {draft.error}
+        </p>
+      )}
       {suggestedDuplicate && (
         <p className="notice">
           The worker suggested a duplicate.{" "}
@@ -321,7 +388,9 @@ function SubmissionReview({
               <BrandPicker
                 brands={data.brands}
                 value={brand}
-                onChange={setBrand}
+                onChange={(brand: BrandChoice | null) =>
+                  draft.update({ ...draft.draft, brand })
+                }
               />
             ) : (
               submission.brand_name
@@ -332,7 +401,12 @@ function SubmissionReview({
             <input
               name="product_name"
               value={productName}
-              onChange={(event) => setProductName(event.target.value)}
+              onChange={(event) =>
+                draft.update({
+                  ...draft.draft,
+                  productName: event.target.value,
+                })
+              }
               required
               disabled={!editable}
             />
@@ -343,7 +417,9 @@ function SubmissionReview({
               name="barcode"
               disabled={!editable}
               value={barcode}
-              onChange={(event) => setBarcode(event.target.value)}
+              onChange={(event) =>
+                draft.update({ ...draft.draft, barcode: event.target.value })
+              }
             />
           </label>
         </div>
@@ -354,11 +430,15 @@ function SubmissionReview({
           <button
             disabled={tokenMutation.pending}
             onClick={() =>
-              tokenMutation.run(() =>
-                callRpc("rematch_submission_tokens", {
+              tokenMutation.run(async () => {
+                if (!(await draft.flush()))
+                  return {
+                    error: "Save the draft before running the matcher",
+                  };
+                return callRpc("rematch_submission_tokens", {
                   p_submission_id: submission.id,
-                }),
-              )
+                });
+              })
             }
           >
             Re-run matcher
@@ -414,10 +494,9 @@ function SubmissionReview({
                         <button
                           type="button"
                           className="drag-handle"
-                          draggable={!reordering}
+                          draggable
                           aria-label={`Drag ${token.raw_text} to reorder`}
                           title="Drag to reorder, or use arrow keys"
-                          disabled={reordering}
                           onDragStart={(event) => {
                             event.dataTransfer.setData("text/plain", token.id);
                             event.dataTransfer.effectAllowed = "move";
@@ -443,7 +522,7 @@ function SubmissionReview({
                         <button
                           type="button"
                           aria-label={`Move ${token.raw_text} up`}
-                          disabled={index === 0 || reordering}
+                          disabled={index === 0}
                           onClick={() =>
                             reorder(shiftToken(tokenIds, token.id, -1))
                           }
@@ -453,7 +532,7 @@ function SubmissionReview({
                         <button
                           type="button"
                           aria-label={`Move ${token.raw_text} down`}
-                          disabled={index === tokens.length - 1 || reordering}
+                          disabled={index === tokens.length - 1}
                           onClick={() =>
                             reorder(shiftToken(tokenIds, token.id, 1))
                           }
@@ -468,7 +547,7 @@ function SubmissionReview({
                         <EditToken
                           key={token.raw_text}
                           token={token}
-                          onSaved={() => forget(token.id)}
+                          onSaved={(text) => label(token.id, text)}
                         />
                       ) : (
                         ingredientDisplayName(token.raw_text)
@@ -528,15 +607,9 @@ function SubmissionReview({
                             type="button"
                             className="danger"
                             aria-label={`Delete ${token.raw_text}`}
-                            disabled={tokenMutation.pending || reordering}
                             onClick={() =>
-                              tokenMutation.run(
-                                () =>
-                                  callRpc("delete_submission_token", {
-                                    p_submission_id: submission.id,
-                                    p_position: token.position,
-                                  }),
-                                () => forget(token.id),
+                              updateTokens(
+                                tokens.filter((row) => row.id !== token.id),
                               )
                             }
                           >
@@ -552,36 +625,37 @@ function SubmissionReview({
           </table>
         </div>
         {tokenMutation.feedback}
-        {reorderError && (
-          <span role="alert" className="feedback error">
-            {reorderError}
-          </span>
+        {!!duplicateNames.length && (
+          <p role="alert" className="feedback error">
+            Check duplicate ingredients: {duplicateNames.join(", ")}
+          </p>
         )}
-        {editable && <AddToken submission={submission} data={data} />}
+        {editable && (
+          <AddToken
+            data={data}
+            onAdd={(raw_text, ingredient_id) =>
+              updateTokens([
+                ...tokens,
+                {
+                  id: crypto.randomUUID(),
+                  position: tokens.length,
+                  raw_text,
+                  ingredient_id,
+                  resolution: ingredient_id ? "matched" : "new",
+                  is_optional: false,
+                },
+              ])
+            }
+          />
+        )}
       </section>
       {decidable && (
         <div className="row">
           {editable && (
             <button
               className="primary"
-              disabled={mutation.pending || reordering || !approvable}
-              onClick={() =>
-                mutation.run(() =>
-                  callRpc("approve_submission", {
-                    p_id: submission.id,
-                    ...brandPayload(brand),
-                    p_product_name: productName,
-                    p_barcode: barcode,
-                    p_tokens: tokens.map((t) => ({
-                      position: t.position,
-                      resolution: t.resolution,
-                      ingredient_id:
-                        t.resolution === "matched" ? t.ingredient_id : null,
-                      is_optional: t.evidence?.is_optional ?? false,
-                    })),
-                  }),
-                )
-              }
+              disabled={draft.saving || !approvable}
+              onClick={() => void draft.flush(true)}
             >
               Approve
             </button>
@@ -594,12 +668,12 @@ function SubmissionReview({
           </button>
         </div>
       )}
-      {mutation.feedback}
       {decidable && rejecting && (
         <RejectPanel
           submission={submission}
           data={data}
           suggestedDuplicate={suggestedDuplicate}
+          beforeDecision={() => draft.flush()}
         />
       )}
       <h2>Activity</h2>
@@ -611,7 +685,7 @@ function SubmissionReview({
           onClose={() => setDrawer(null)}
         />
       )}
-    </>
+    </fieldset>
   );
 }
 export function SubmissionsWorkspace({

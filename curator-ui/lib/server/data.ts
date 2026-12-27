@@ -38,6 +38,7 @@ const columns = {
     "is_optional",
   ],
   submissions: [
+    "curator_draft",
     "id",
     "brand_name",
     "product_name",

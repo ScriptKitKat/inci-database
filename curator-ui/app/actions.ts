@@ -1,5 +1,7 @@
 "use server";
 
+import { persistSubmissionDraft } from "@/lib/server/submission-draft";
+import type { DraftBatch } from "@/lib/shared/submission-draft/payload";
 import { fetchCosingRecord } from "@/lib/server/cosing";
 import {
   cosingRefFromText,
@@ -37,21 +39,6 @@ export async function callRpc(
 ): Promise<Result> {
   const { client } = await requireCurator();
   if (!rpcNames.includes(name)) return { error: "Unknown curator action" };
-  if (name === "approve_submission") {
-    const plan = await client.rpc("prepare_submission_photos", {
-      p_id: params.p_id,
-    });
-    if (plan.error) return { error: plan.error.message };
-    for (const photo of plan.data) {
-      const copied = await client.storage
-        .from(photo.source_bucket)
-        .copy(photo.source_path, photo.destination_path, {
-          destinationBucket: photo.destination_bucket,
-        });
-      if (copied.error && copied.error.statusCode !== "409")
-        return { error: copied.error.message };
-    }
-  }
   const { data, error } = await client.rpc(name, params);
   if (error) return { error: error.message };
   revalidatePath("/", "layout");
@@ -238,6 +225,15 @@ export async function autoVerifyCosing(
   return failures.length
     ? { error: `${verified} verified. ${failures.join("; ")}` }
     : { message: `${verified} ingredient(s) verified with CosIng` };
+}
+
+export async function approveSubmissionDraft(
+  id: string,
+  batch: DraftBatch,
+): Promise<Result> {
+  const result = await persistSubmissionDraft(id, batch, true);
+  if (!result.error) revalidatePath("/", "layout");
+  return result;
 }
 
 export async function renameIngredient(
