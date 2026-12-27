@@ -221,7 +221,7 @@ it("submissions split into ready review rows, history statuses, and failed pendi
   ]);
   expect(submissionRows(data, "approved").map((s) => s.id)).toEqual(["3"]);
 });
-it("review tokens prefer suggestions until the curator edits a position", () => {
+it("review tokens use suggestions only for pending rows", () => {
   const token = (position: number, suggested: string | null) => ({
     id: `token-${position}`,
     submission_id: "s",
@@ -238,7 +238,7 @@ it("review tokens prefer suggestions until the curator edits a position", () => 
     { ...token(1, null), submission_id: "other" },
   ];
   expect(
-    reviewTokens(tokens, "s", {}).map((t) => [
+    reviewTokens(tokens, "s").map((t) => [
       t.position,
       t.resolution,
       t.ingredient_id,
@@ -248,9 +248,9 @@ it("review tokens prefer suggestions until the curator edits a position", () => 
     [2, "pending", null],
   ]);
   expect(
-    reviewTokens(tokens, "s", {
-      "token-0": { resolution: "junk", ingredient_id: null },
-    }).map((t) => [t.position, t.resolution, t.ingredient_id]),
+    reviewTokens([{ ...tokens[1], resolution: "junk" }, tokens[0]], "s").map(
+      (t) => [t.position, t.resolution, t.ingredient_id],
+    ),
   ).toEqual([
     [0, "junk", null],
     [2, "pending", null],
@@ -328,7 +328,14 @@ it("CosIng references are read from reference text, cached lookups, and sources"
   expect(cachedCosingRef(audit, "PEG-100 STEARATE")).toBe("77453");
   expect(
     cachedCosingRef(
-      [lookup("l1", "PEG-100 STEARATE", { url: `${details}77453` }, "2026-01-01")],
+      [
+        lookup(
+          "l1",
+          "PEG-100 STEARATE",
+          { url: `${details}77453` },
+          "2026-01-01",
+        ),
+      ],
       "PEG-100 STEARATE",
     ),
   ).toBe("77453");
@@ -344,7 +351,14 @@ it("CosIng references are read from reference text, cached lookups, and sources"
   expect(cachedCosingRef(audit, "Glycerin")).toBeNull();
   expect(
     cachedCosingRef(
-      [lookup("l1", "PEG-100 STEARATE", { ref_no: "unavailable" }, "2026-01-01")],
+      [
+        lookup(
+          "l1",
+          "PEG-100 STEARATE",
+          { ref_no: "unavailable" },
+          "2026-01-01",
+        ),
+      ],
       "PEG-100 STEARATE",
     ),
   ).toBeNull();
@@ -371,9 +385,9 @@ it("CosIng references are read from reference text, cached lookups, and sources"
     { ingredient_id: "other", source_id: "s1", supports: "existence" },
   ];
   expect(ingredientCosingRef(target, data)).toBe("77453");
-  expect(
-    ingredientCosingRef({ ...target, cosing_ref_no: "33333" }, data),
-  ).toBe("33333");
+  expect(ingredientCosingRef({ ...target, cosing_ref_no: "33333" }, data)).toBe(
+    "33333",
+  );
   expect(
     ingredientCosingRef({ ...target, inci_name: "Glycerin" }, data),
   ).toBeNull();

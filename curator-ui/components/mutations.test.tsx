@@ -1,25 +1,41 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SubmissionsWorkspace } from "@/app/(workspace)/submissions/workspace";
 import { RpcForm } from "./mutations";
 import { DraftEditor } from "./DraftEditor";
 import { ActivityTimeline } from "./ActivityTimeline";
-import { callRpc } from "@/app/actions";
+import { callRpc, approveSubmissionDraft } from "@/app/actions";
 import { scopeOptions } from "@/lib/shared/catalog";
 import type { Audit, Snapshot } from "@/lib/shared/types";
 vi.mock("@/app/actions", () => ({
   callRpc: vi.fn(async () => ({ data: null })),
+  approveSubmissionDraft: vi.fn(async () => ({ data: null })),
   runDrafts: vi.fn(),
   autoVerifyCosing: vi.fn(),
   retryAndRunWorker: vi.fn(),
   runWorker: vi.fn(),
 }));
+const saveDraft = vi.fn<
+  (
+    url: string,
+    options: { body: string },
+  ) => Promise<{ ok: boolean; json: () => Promise<{ data: null }> }>
+>(async () => ({ ok: true, json: async () => ({ data: null }) }));
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.stubGlobal("fetch", saveDraft);
+  saveDraft.mockClear();
+  vi.mocked(approveSubmissionDraft)
+    .mockReset()
+    .mockResolvedValue({ data: null });
+});
 afterEach(() => {
   cleanup();
   vi.mocked(callRpc).mockClear();
@@ -254,7 +270,7 @@ it("activity offers undo only for reversible entries that are not undone yet", a
   );
 });
 
-it("edits pending submission token text and preserves unsaved curator resolutions during rematching", async () => {
+function submissionFixture() {
   const data = snapshot();
   data.submissions = [
     {
@@ -266,133 +282,202 @@ it("edits pending submission token text and preserves unsaved curator resolution
       product_id: null,
       reject_reason: null,
     },
-  ];
-  data.submission_tokens = [
     {
-      id: "token",
+      id: "other",
+      brand_name: "Other",
+      product_name: "Other cream",
+      status: "ready",
+      created_at: "2026-01-01",
+      product_id: null,
+      reject_reason: null,
+    },
+  ];
+  data.submission_tokens = ["Water", "Glycerin", "Retinol"].map(
+    (raw_text, position) => ({
+      id: raw_text.toLowerCase(),
       submission_id: "submission",
-      position: 0,
-      raw_text: "RETINOL TYPO",
+      position: position * 2,
+      raw_text,
       ingredient_id: null,
       suggested_ingredient_id: null,
-      resolution: "pending",
+      resolution: "new",
       evidence: null,
-    },
-  ];
-  const { rerender } = render(
-    <SubmissionsWorkspace data={data} id="submission" />,
-  );
-  const resolution = screen.getByRole("combobox", {
-    name: "Resolution for RETINOL TYPO",
-  });
-  fireEvent.change(resolution, { target: { value: "junk" } });
-  fireEvent.click(screen.getByRole("button", { name: "Re-run matcher" }));
-  await waitFor(() =>
-    expect(callRpc).toHaveBeenCalledWith("rematch_submission_tokens", {
-      p_submission_id: "submission",
     }),
   );
-  expect(resolution).toHaveProperty("value", "junk");
-  data.submissions[0].status = "pending";
-  rerender(<SubmissionsWorkspace data={data} id="submission" />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Ingredient label text" }),
-    { target: { value: "RETINOL" } },
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Save label" }));
-  await waitFor(() =>
-    expect(callRpc).toHaveBeenCalledWith("update_submission_token_text", {
-      p_token_id: "token",
-      p_raw_text: "RETINOL",
-    }),
-  );
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Save label" })).toBeNull(),
-  );
-  data.submission_tokens[0] = {
-    ...data.submission_tokens[0],
-    raw_text: "RETINOL",
-    suggested_ingredient_id: "retinol",
-  };
-  rerender(<SubmissionsWorkspace data={data} id="submission" />);
-  expect(
-    screen.getByRole("combobox", { name: "Link to ingredient…" }),
-  ).toHaveProperty("value", "Retinol");
-});
+  return data;
+}
+const rowLabels = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.textContent?.match(/\d+\.\s+([A-Za-z]+)/)?.[1]);
 
-it("reorders submission ingredients optimistically and reverts when saving fails", async () => {
-  const data = snapshot();
-  data.submissions = [
-    {
-      id: "submission",
-      brand_name: "Brand",
-      product_name: "Cream",
-      status: "ready",
-      created_at: "2026-01-01",
-      product_id: null,
-      reject_reason: null,
-    },
-  ];
-  const token = (id: string, position: number, raw_text: string) => ({
-    id,
-    submission_id: "submission",
-    position,
-    raw_text,
-    ingredient_id: null,
-    suggested_ingredient_id: null,
-    resolution: "pending",
-    evidence: null,
-  });
-  data.submission_tokens = [
-    token("water", 0, "Water"),
-    token("glycerin", 2, "Glycerin"),
-    token("retinol", 5, "Retinol"),
-  ];
-  render(<SubmissionsWorkspace data={data} id="submission" />);
-  const labels = () =>
-    screen
-      .getAllByRole("row")
-      .slice(1)
-      .map((row) => row.textContent?.match(/\d+\.\s+([A-Za-z]+)/)?.[1]);
-  expect(labels()).toEqual(["Water", "Glycerin", "Retinol"]);
-  expect(
-    screen.getByRole("button", { name: "Move Water up" }),
-  ).toHaveProperty("disabled", true);
+it("reorders with buttons, dragging and arrow keys, edits, deletes, and adds locally", () => {
+  render(<SubmissionsWorkspace data={submissionFixture()} id="submission" />);
   fireEvent.click(screen.getByRole("button", { name: "Move Retinol up" }));
-  await waitFor(() =>
-    expect(callRpc).toHaveBeenCalledWith("reorder_submission_tokens", {
-      p_submission_id: "submission",
-      p_token_ids: ["water", "retinol", "glycerin"],
-    }),
-  );
-  await waitFor(() =>
-    expect(labels()).toEqual(["Water", "Retinol", "Glycerin"]),
-  );
-  const rows = screen.getAllByRole("row").slice(1);
-  const handle = screen.getByRole("button", {
-    name: "Drag Glycerin to reorder",
-  });
+  expect(rowLabels()).toEqual(["Water", "Retinol", "Glycerin"]);
   const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
-  fireEvent.dragStart(handle, { dataTransfer });
-  fireEvent.dragOver(rows[0], { dataTransfer });
-  fireEvent.drop(rows[0], { dataTransfer });
-  await waitFor(() =>
-    expect(callRpc).toHaveBeenLastCalledWith("reorder_submission_tokens", {
-      p_submission_id: "submission",
-      p_token_ids: ["glycerin", "water", "retinol"],
-    }),
+  fireEvent.dragStart(
+    screen.getByRole("button", { name: "Drag Glycerin to reorder" }),
+    { dataTransfer },
   );
-  await waitFor(() =>
-    expect(labels()).toEqual(["Glycerin", "Water", "Retinol"]),
-  );
-  vi.mocked(callRpc).mockResolvedValueOnce({ error: "reorder failed" });
+  fireEvent.drop(screen.getAllByRole("row")[1], { dataTransfer });
+  expect(rowLabels()).toEqual(["Glycerin", "Water", "Retinol"]);
   fireEvent.keyDown(
     screen.getByRole("button", { name: "Drag Glycerin to reorder" }),
     { key: "ArrowDown" },
   );
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toBe("reorder failed"),
+  expect(rowLabels()).toEqual(["Water", "Glycerin", "Retinol"]);
+  fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Ingredient label text" }),
+    { target: { value: "Water edited" } },
   );
-  expect(labels()).toEqual(["Glycerin", "Water", "Retinol"]);
+  fireEvent.click(screen.getByRole("button", { name: "Save label" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete Glycerin" }));
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "New ingredient label text" }),
+    { target: { value: "Added" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "+ Add ingredient" }));
+  expect(rowLabels()).toEqual(["Water", "Retinol", "Added"]);
+  expect(screen.getByText("Unsaved edits")).toBeTruthy();
+  expect(callRpc).not.toHaveBeenCalled();
+  expect(saveDraft).not.toHaveBeenCalled();
+});
+
+it("approves the final order, labels, additions, deletions, matches, resolutions and identity in one batch", async () => {
+  const data = submissionFixture();
+  render(<SubmissionsWorkspace data={data} id="submission" />);
+  fireEvent.click(screen.getByRole("button", { name: "Move Retinol up" }));
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Resolution for Retinol" }),
+    { target: { value: "junk" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete Glycerin" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Ingredient label text" }),
+    { target: { value: "Label edited" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save label" }));
+  const picker = screen.getAllByRole("combobox", {
+    name: "Link to ingredient…",
+  })[0];
+  fireEvent.focus(picker);
+  fireEvent.change(picker, { target: { value: "Niacinamide" } });
+  fireEvent.keyDown(picker, { key: "Enter" });
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "New ingredient label text" }),
+    { target: { value: "Added" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "+ Add ingredient" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Product name" }), {
+    target: { value: "Edited cream" },
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Barcode" }), {
+    target: { value: "123" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(approveSubmissionDraft).toHaveBeenCalledTimes(1));
+  expect(approveSubmissionDraft).toHaveBeenCalledWith(
+    "submission",
+    expect.objectContaining({
+      draft: expect.objectContaining({
+        productName: "Edited cream",
+        barcode: "123",
+        tokens: [
+          expect.objectContaining({
+            id: "water",
+            raw_text: "Label edited",
+            position: 0,
+            resolution: "matched",
+            ingredient_id: "niacinamide",
+          }),
+          expect.objectContaining({
+            id: "retinol",
+            position: 1,
+            resolution: "junk",
+            ingredient_id: null,
+          }),
+          expect.objectContaining({
+            raw_text: "Added",
+            position: 2,
+            resolution: "new",
+            ingredient_id: null,
+          }),
+        ],
+      }),
+    }),
+  );
+  expect(saveDraft).not.toHaveBeenCalled();
+  expect(callRpc).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByText("Unsaved edits")).toBeNull());
+});
+
+it("keeps local changes after failed approval and retries them", async () => {
+  vi.mocked(approveSubmissionDraft).mockResolvedValueOnce({
+    error: "approval failed",
+  });
+  render(<SubmissionsWorkspace data={submissionFixture()} id="submission" />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Retinol" }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(screen.getByText("approval failed")).toBeTruthy());
+  expect(rowLabels()).toEqual(["Water", "Glycerin"]);
+  expect(screen.getByText("Unsaved edits")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(approveSubmissionDraft).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(approveSubmissionDraft).mock.calls[0]).toEqual(
+    vi.mocked(approveSubmissionDraft).mock.calls[1],
+  );
+});
+
+it("deduplicates hidden, pagehide and submission switch flushes and does nothing when clean", async () => {
+  const data = submissionFixture();
+  const { rerender, unmount } = render(
+    <SubmissionsWorkspace data={data} id="submission" />,
+  );
+  fireEvent(window, new Event("pagehide"));
+  expect(saveDraft).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Delete Retinol" }));
+  act(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  rerender(<SubmissionsWorkspace data={data} id="other" />);
+  await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(1));
+  expect(saveDraft).toHaveBeenCalledWith(
+    "/api/submissions/submission/draft",
+    expect.objectContaining({ method: "POST", keepalive: true }),
+  );
+  expect(
+    JSON.parse(saveDraft.mock.calls[0][1].body).draft.tokens.map(
+      (token: { position: number }) => token.position,
+    ),
+  ).toEqual([0, 1]);
+  unmount();
+  expect(saveDraft).toHaveBeenCalledTimes(1);
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: "visible",
+  });
+});
+
+it("flushes on unmount alone and Save draft saves without approval", async () => {
+  const first = render(
+    <SubmissionsWorkspace data={submissionFixture()} id="submission" />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete Retinol" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() => expect(screen.queryByText("Unsaved edits")).toBeNull());
+  fireEvent(window, new Event("pagehide"));
+  expect(saveDraft).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Water" }));
+  first.unmount();
+  await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2));
+  expect(approveSubmissionDraft).not.toHaveBeenCalled();
 });

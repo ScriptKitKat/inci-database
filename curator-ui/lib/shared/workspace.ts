@@ -176,24 +176,24 @@ export function processingSubmissions(
       ];
     });
 }
-export type TokenEdit = { resolution: string; ingredient_id: string | null };
-export function reviewTokens(
-  tokens: Token[],
-  submissionId: string,
-  edits: Record<string, TokenEdit>,
-) {
+export function reviewTokens(tokens: Token[], submissionId: string) {
   return tokens
-    .filter((t) => t.submission_id === submissionId)
+    .filter((token) => token.submission_id === submissionId)
     .sort((a, b) => a.position - b.position)
-    .map((t) => {
-      const suggested = t.ingredient_id ?? t.suggested_ingredient_id;
+    .map((token) => {
+      const suggested = token.ingredient_id ?? token.suggested_ingredient_id;
       return {
-        ...t,
-        ...(edits[t.id] ?? {
-          ingredient_id: suggested,
-          resolution:
-            t.resolution === "pending" && suggested ? "matched" : t.resolution,
-        }),
+        ...token,
+        ingredient_id:
+          token.resolution === "pending"
+            ? suggested
+            : token.resolution === "matched"
+              ? token.ingredient_id
+              : null,
+        resolution:
+          token.resolution === "pending" && suggested
+            ? "matched"
+            : token.resolution,
       };
     });
 }

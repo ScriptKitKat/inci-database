@@ -47,6 +47,10 @@ export type Token = {
   evidence: { is_optional?: boolean } | null;
 };
 export type Submission = {
+  curator_draft?: Omit<
+    import("./submission-draft/payload").SubmissionDraft,
+    "tokens"
+  > | null;
   id: string;
   brand_name: string;
   product_name: string;
@@ -211,13 +215,8 @@ export const rpcNames = [
   "upsert_function",
   "rename_function",
   "retry_submission_job",
-  "update_submission_token_text",
   "rematch_submission_tokens",
   "rematch_open_submissions",
-  "add_submission_token",
-  "delete_submission_token",
-  "reorder_submission_tokens",
-  "approve_submission",
   "decide_submission",
   "publish_ingredient_draft",
   "discard_ingredient_draft",
