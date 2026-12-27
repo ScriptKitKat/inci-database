@@ -270,3 +270,100 @@ describe("autoVerifyCosing name lookup", () => {
     expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
   });
 });
+
+describe("autoVerifyCosing parenthetical common names", () => {
+  const name = "Theobroma Cacao(Cocoa) Extract";
+  const canonical = "THEOBROMA CACAO EXTRACT";
+  const record = {
+    substanceId: "55226",
+    inciName: canonical,
+    casNo: null,
+    ecNo: null,
+    functionName: [],
+    otherNames: [],
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([undefined, "55226"])(
+    "renames and saves the original name as an alias with reference %s",
+    async (reference) => {
+      setupDb({ name });
+      if (reference) {
+        mocks.fetchCosingRecord.mockResolvedValueOnce(record);
+      } else {
+        mocks.searchCosingByName.mockResolvedValueOnce({
+          ...record,
+          otherNames: [name, canonical, name],
+        });
+      }
+      const result = await autoVerifyCosing("ingredient-id", reference);
+      if (reference) {
+        expect(mocks.fetchCosingRecord).toHaveBeenCalledWith(reference);
+        expect(mocks.searchCosingByName).not.toHaveBeenCalled();
+      } else {
+        expect(mocks.searchCosingByName).toHaveBeenCalledWith(name);
+        expect(mocks.fetchCosingRecord).not.toHaveBeenCalled();
+      }
+      expect(mocks.rpc).toHaveBeenNthCalledWith(1, "update_ingredient", {
+        p_id: "ingredient-id",
+        p_inci_name: canonical,
+        p_cosing_ref_no: null,
+        p_cas_no: "5466-77-3",
+        p_ec_no: "226-775-7",
+      });
+      expect(mocks.rpc).toHaveBeenNthCalledWith(2, "apply_cosing_verification", {
+        p_id: "ingredient-id",
+        p_record: { ...record, otherNames: [name] },
+      });
+      expect(mocks.rpc).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
+    },
+  );
+
+  it("combines a parenthetical rename with stored substance ref replacement", async () => {
+    setupDb({ name, ref: "55227" });
+    mocks.fetchCosingRecord.mockResolvedValueOnce({
+      ...record,
+      resolvedFromSubstanceRef: "55227",
+    });
+    const result = await autoVerifyCosing("ingredient-id");
+    expect(mocks.rpc).toHaveBeenNthCalledWith(
+      1,
+      "update_ingredient",
+      expect.objectContaining({
+        p_inci_name: canonical,
+        p_cosing_ref_no: "55226",
+      }),
+    );
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, "apply_cosing_verification", {
+      p_id: "ingredient-id",
+      p_record: { ...record, otherNames: [name] },
+    });
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
+  });
+
+  it("filters the original parenthetical alias when another active ingredient owns it", async () => {
+    setupDb({
+      name,
+      otherIngredients: [{ id: "other-id", inci_name: name }],
+    });
+    mocks.fetchCosingRecord.mockResolvedValueOnce(record);
+    const result = await autoVerifyCosing("ingredient-id", "55226");
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, "apply_cosing_verification", {
+      p_id: "ingredient-id",
+      p_record: record,
+    });
+    expect(result).toEqual({ message: "1 ingredient(s) verified with CosIng" });
+  });
+
+  it("surfaces a canonical name conflict before applying parenthetical verification", async () => {
+    const error = `Ingredient "${canonical}" already exists`;
+    setupDb({ name, updateError: error });
+    mocks.fetchCosingRecord.mockResolvedValueOnce(record);
+    const result = await autoVerifyCosing("ingredient-id", "55226");
+    expect(result).toEqual({ error: `0 verified. ${name}: ${error}` });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+});
