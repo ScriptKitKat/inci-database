@@ -2,7 +2,7 @@
 
 import { persistSubmissionDraft } from "@/lib/server/submission-draft";
 import type { DraftBatch } from "@/lib/shared/submission-draft/payload";
-import { fetchCosingRecord } from "@/lib/server/cosing";
+import { fetchCosingRecord, searchCosingByName } from "@/lib/server/cosing";
 import {
   cosingRefFromText,
   ingredientCosingRef,
@@ -191,13 +191,10 @@ export async function autoVerifyCosing(
         })),
         audit_log: audit,
       });
-    if (!ref) {
-      if (ingredientId)
-        failures.push(`${ingredient.inci_name}: CosIng reference required`);
-      continue;
-    }
     try {
-      const { resolvedFromSubstanceRef, ...record } = await fetchCosingRecord(ref);
+      const { resolvedFromSubstanceRef, ...record } = ref
+        ? await fetchCosingRecord(ref)
+        : await searchCosingByName(ingredient.inci_name);
       const currentName = normalizeIngredientQuery(ingredient.inci_name);
       const matchesCanonical =
         normalizeIngredientQuery(record.inciName) === currentName;

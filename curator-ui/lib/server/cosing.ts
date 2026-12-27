@@ -35,24 +35,23 @@ export type CosingRecord = {
 
 type Metadata = Record<string, unknown>;
 
-async function findActiveRecords(
-  ref: string,
-  itemType: "ingredient" | "substance",
+async function searchRecords(
+  must: unknown[],
+  pageSize: string,
 ): Promise<Metadata[]> {
   const url = new URL(searchUrl);
   url.search = new URLSearchParams({
     apiKey: await getApiKey(),
     text: "*",
-    pageSize: "10",
+    pageSize,
     pageNumber: "1",
   }).toString();
   const form = new FormData();
   form.append(
     "query",
-    new Blob(
-      [JSON.stringify({ bool: { must: [{ term: { substanceId: ref } }] } })],
-      { type: "application/json" },
-    ),
+    new Blob([JSON.stringify({ bool: { must } })], {
+      type: "application/json",
+    }),
     "query.json",
   );
   const response = await fetch(url, {
@@ -67,17 +66,24 @@ async function findActiveRecords(
   if (!Array.isArray(payload.results))
     throw new Error("Invalid CosIng response");
   return payload.results
-    .map((row: { metadata?: Record<string, unknown> }) => row.metadata)
-    .filter(
-      (row: Record<string, unknown> | undefined) =>
-        row &&
-        Array.isArray(row.substanceId) &&
-        row.substanceId.map(String).includes(ref) &&
-        Array.isArray(row.itemType) &&
-        row.itemType.includes(itemType) &&
-        Array.isArray(row.status) &&
-        row.status.includes("Active"),
-    );
+    .map((row: { metadata?: Metadata }) => row.metadata)
+    .filter((row: Metadata | undefined): row is Metadata => Boolean(row));
+}
+
+async function findActiveRecords(
+  ref: string,
+  itemType: "ingredient" | "substance",
+): Promise<Metadata[]> {
+  const records = await searchRecords([{ term: { substanceId: ref } }], "10");
+  return records.filter(
+    (row) =>
+      Array.isArray(row.substanceId) &&
+      row.substanceId.map(String).includes(ref) &&
+      Array.isArray(row.itemType) &&
+      row.itemType.includes(itemType) &&
+      Array.isArray(row.status) &&
+      row.status.includes("Active"),
+  );
 }
 
 function metadataValues(metadata: Metadata, key: string): string[] {
@@ -114,7 +120,14 @@ export async function fetchCosingRecord(ref: string): Promise<CosingRecord> {
   if (ingredients.length !== 0) throw new Error(notFound);
   const substances = await findActiveRecords(ref, "substance");
   if (substances.length !== 1) throw new Error(notFound);
-  const substance = substances[0];
+  return resolveSubstanceRecord(ref, substances[0]);
+}
+
+async function resolveSubstanceRecord(
+  ref: string,
+  substance: Metadata,
+): Promise<CosingRecord> {
+  const notFound = "Active CosIng ingredient not found uniquely";
   const linkedRefs = [
     ...new Set(
       (Array.isArray(substance.identifiedIngredient)
@@ -148,4 +161,47 @@ export async function fetchCosingRecord(ref: string): Promise<CosingRecord> {
     (name) => normalizeIngredientQuery(name) !== normalizeIngredientQuery(record.inciName),
   );
   return { ...record, resolvedFromSubstanceRef: ref };
+}
+
+export async function searchCosingByName(name: string): Promise<CosingRecord> {
+  const records = await searchRecords(
+    [
+      {
+        text: {
+          query: name.replace(/([+\-=!(){}\[\]^"~*?:\\/|&<>])/g, "\\$1"),
+          fields: ["inciName.exact"],
+          defaultOperator: "AND",
+        },
+      },
+      { term: { status: "Active" } },
+    ],
+    "100",
+  );
+  const normalizedName = name.trim().toLowerCase();
+  const ingredients = new Map<string, Metadata>();
+  const substances = new Map<string, Metadata>();
+  for (const metadata of records) {
+    if (!metadataValues(metadata, "status").includes("Active")) continue;
+    const itemTypes = metadataValues(metadata, "itemType");
+    if (!itemTypes.includes("ingredient") && !itemTypes.includes("substance"))
+      continue;
+    const names = metadataValues(metadata, "inciName");
+    if (names.length !== 1 || names[0].toLowerCase() !== normalizedName) continue;
+    const refs = metadataValues(metadata, "substanceId");
+    if (refs.length !== 1 || !/^\d+$/.test(refs[0]))
+      throw new Error("Invalid CosIng reference");
+    if (itemTypes.includes("ingredient")) ingredients.set(refs[0], metadata);
+    else if (itemTypes.includes("substance")) substances.set(refs[0], metadata);
+  }
+  if (ingredients.size === 1) {
+    const [ref, metadata] = [...ingredients][0];
+    return ingredientRecord(ref, metadata);
+  }
+  if (ingredients.size === 0 && substances.size === 1) {
+    const [ref, metadata] = [...substances][0];
+    return resolveSubstanceRecord(ref, metadata);
+  }
+  throw new Error(
+    "No exact active CosIng match found; enter a CosIng reference or URL",
+  );
 }

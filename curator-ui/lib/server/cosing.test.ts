@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { fetchCosingRecord } from "./cosing";
+import { fetchCosingRecord, searchCosingByName } from "./cosing";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -91,7 +91,8 @@ function mockRecords(records: Record<string, Record<string, unknown>[]>) {
         reader.onerror = () => reject(reader.error);
         reader.readAsText(query);
       });
-      const ref = JSON.parse(text).bool.must[0].term.substanceId;
+      const clause = JSON.parse(text).bool.must[0];
+      const ref = clause.term?.substanceId ?? clause.text.query;
       requested.push(ref);
       return {
         ok: true,
@@ -162,4 +163,115 @@ it("rejects a linked ref without an active ingredient without following another 
     "Active CosIng ingredient not found uniquely",
   );
   expect(requested).toEqual(["28816", "28816", "33886"]);
+});
+
+const noExactMatch =
+  "No exact active CosIng match found; enter a CosIng reference or URL";
+const camelliaMetadata = {
+  substanceId: ["55223"],
+  inciName: ["CAMELLIA SINENSIS LEAF WATER"],
+  itemType: ["ingredient"],
+  status: ["Active"],
+};
+
+async function requestQuery(call: unknown[]) {
+  const options = call[1] as RequestInit;
+  const query = (options.body as FormData).get("query") as Blob;
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(query);
+  });
+  return JSON.parse(text);
+}
+
+it("finds a case-insensitive exact active ingredient and deduplicates its ref", async () => {
+  const name = " Camellia Sinensis Leaf Water ";
+  mockRecords({
+    [name]: [
+      camelliaMetadata,
+      camelliaMetadata,
+      { ...camelliaMetadata, substanceId: ["99999"], status: ["Inactive"] },
+      { ...substanceMetadata, inciName: [name] },
+    ],
+  });
+  await expect(searchCosingByName(name)).resolves.toEqual({
+    substanceId: "55223",
+    inciName: "CAMELLIA SINENSIS LEAF WATER",
+    casNo: null,
+    ecNo: null,
+    functionName: [],
+    otherNames: [],
+  });
+  const call = vi.mocked(fetch).mock.calls.find(([, options]) => options?.body)!;
+  const url = call[0] as URL;
+  expect(url.searchParams.get("pageSize")).toBe("100");
+  expect(url.searchParams.get("pageNumber")).toBe("1");
+  expect(await requestQuery(call)).toEqual({
+    bool: {
+      must: [
+        {
+          text: {
+            query: name,
+            fields: ["inciName.exact"],
+            defaultOperator: "AND",
+          },
+        },
+        { term: { status: "Active" } },
+      ],
+    },
+  });
+});
+
+it.each([
+  { label: "no results", records: [] },
+  {
+    label: "partial matches",
+    records: [{ ...camelliaMetadata, inciName: ["HYDROLYZED GLYCERIN"] }],
+  },
+  {
+    label: "inactive matches",
+    records: [{ ...camelliaMetadata, inciName: ["GLYCERIN"], status: ["Inactive"] }],
+  },
+  {
+    label: "multiple INCI names",
+    records: [{ ...camelliaMetadata, inciName: ["GLYCERIN", "OTHER"] }],
+  },
+  {
+    label: "ambiguous ingredient refs",
+    records: [
+      { ...camelliaMetadata, inciName: ["GLYCERIN"] },
+      { ...camelliaMetadata, inciName: ["GLYCERIN"], substanceId: ["12345"] },
+      { ...substanceMetadata, inciName: ["GLYCERIN"] },
+    ],
+  },
+  {
+    label: "ambiguous substance refs",
+    records: [
+      { ...substanceMetadata, inciName: ["GLYCERIN"] },
+      { ...substanceMetadata, inciName: ["GLYCERIN"], substanceId: ["12345"] },
+    ],
+  },
+])("rejects $label for a name lookup", async ({ records }) => {
+  mockRecords({ Glycerin: records });
+  await expect(searchCosingByName("Glycerin")).rejects.toThrow(noExactMatch);
+});
+
+it("escapes the name query and resolves a unique exact substance to its ingredient", async () => {
+  const escapedName = "2\\-Ethylhexyl 4\\-methoxycinnamate \\/ Octinoxate";
+  const requested = mockRecords({
+    [escapedName]: [substanceMetadata, substanceMetadata],
+    "33886": [ingredientMetadata],
+  });
+  await expect(searchCosingByName(substanceName)).resolves.toEqual({
+    substanceId: "33886",
+    inciName: "ETHYLHEXYL METHOXYCINNAMATE",
+    resolvedFromSubstanceRef: "28816",
+    casNo: null,
+    ecNo: null,
+    functionName: ["LIGHT STABILIZER", "UV ABSORBER", "UV FILTER"],
+    otherNames: ["octinoxate", "2-Ethylhexyl 4-methoxycinnamate", substanceName],
+  });
+  expect(requested).toEqual([escapedName, "33886"]);
 });
