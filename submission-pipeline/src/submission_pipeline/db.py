@@ -194,3 +194,56 @@ def vocabulary() -> dict[str, list[dict[str, Any]]]:
         "tags": client().table("tags").select("type,label").execute().data or [],
         "functions": client().table("functions").select("code,label,description").execute().data or [],
     }
+
+
+def products_missing_front_image() -> list[dict[str, Any]]:
+    products: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        rows = client().table("products").select("id,name,barcode,brands(name)").order("id").range(
+            offset, offset + 999
+        ).execute().data or []
+        products.extend(rows)
+        if len(rows) < 1000:
+            break
+        offset += 1000
+    with_front: set[str] = set()
+    offset = 0
+    while True:
+        rows = client().table("product_images").select("product_id").eq("sort_order", 0).order(
+            "product_id"
+        ).range(offset, offset + 999).execute().data or []
+        with_front.update(row["product_id"] for row in rows)
+        if len(rows) < 1000:
+            break
+        offset += 1000
+    return [product for product in products if product["id"] not in with_front]
+
+
+def has_front_image(product_id: str) -> bool:
+    rows = client().table("product_images").select("id").eq("product_id", product_id).eq(
+        "sort_order", 0
+    ).limit(1).execute().data or []
+    return bool(rows)
+
+
+def upload_front_image(product_id: str, image: bytes) -> None:
+    try:
+        client().storage.from_("product-images").upload(
+            f"{product_id}/0.jpg", image, {"content-type": "image/jpeg", "upsert": "false"}
+        )
+    except Exception as error:
+        status = getattr(error, "status", None) or getattr(error, "statusCode", None)
+        if str(status) != "409":
+            raise
+
+
+def insert_front_image(product_id: str) -> bool:
+    if has_front_image(product_id):
+        return False
+    client().table("product_images").insert({
+        "product_id": product_id,
+        "storage_path": f"{product_id}/0.jpg",
+        "sort_order": 0,
+    }).execute()
+    return True

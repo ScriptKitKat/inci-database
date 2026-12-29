@@ -5,8 +5,20 @@ on:
     inputs:
       mode:
         type: choice
-        options: [pipeline, drafts]
+        options: [pipeline, drafts, backfill-images]
         default: pipeline
+      dry_run:
+        type: boolean
+        default: true
+      limit:
+        type: string
+        required: false
+      skip_ids:
+        type: string
+        required: false
+      only_ids:
+        type: string
+        required: false
       ingredient_ids:
         type: string
         required: false
@@ -63,6 +75,10 @@ jobs:
           INGREDIENT_IDS: ${{ inputs.ingredient_ids }}
           DRAFT_LIMIT: ${{ inputs.draft_limit }}
           DRAFT_SECTIONS: ${{ inputs.draft_sections }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          LIMIT: ${{ inputs.limit }}
+          SKIP_IDS: ${{ inputs.skip_ids }}
+          ONLY_IDS: ${{ inputs.only_ids }}
         run: |
           args=(run --mode pipeline)
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_MODE" = "drafts" ]; then
@@ -71,4 +87,18 @@ jobs:
             if [ -n "$DRAFT_LIMIT" ]; then args+=(--draft-limit "$DRAFT_LIMIT"); fi
             if [ -n "$DRAFT_SECTIONS" ]; then args+=(--draft-sections "$DRAFT_SECTIONS"); fi
           fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_MODE" = "backfill-images" ]; then
+            args=(backfill-images --preview-html obf-image-preview.html)
+            if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+            if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+            if [ -n "$SKIP_IDS" ]; then args+=(--skip-ids "$SKIP_IDS"); fi
+            if [ -n "$ONLY_IDS" ]; then args+=(--only-ids "$ONLY_IDS"); fi
+          fi
           submission-pipeline "${args[@]}"
+
+      - name: Upload image preview
+        if: always() && hashFiles('obf-image-preview.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: obf-image-preview
+          path: obf-image-preview.html
