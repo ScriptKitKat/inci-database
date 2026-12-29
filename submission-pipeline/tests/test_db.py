@@ -53,7 +53,7 @@ def test_cosing_verification_skips_aliases_colliding_with_active_names(monkeypat
     from types import SimpleNamespace
     from submission_pipeline import cosing
 
-    record = {"substanceId": "12345", "inciName": "CI 77891", "otherNames": ["Titanium Dioxide", "Safe Alias"]}
+    record = {"substanceId": "12345", "inciName": "CI 77891", "otherNames": ["Titanium Dioxide", "Safe Alias"], "annexEntries": [{"annex": "IV", "referenceNo": "143", "maxConcentration": "25%"}]}
     monkeypatch.setattr(cosing, "lookup_reference", lambda ref: record.copy())
 
     class Catalog:
@@ -89,3 +89,15 @@ def test_cosing_verification_skips_aliases_colliding_with_active_names(monkeypat
     monkeypatch.setattr(db, "rpc", lambda name, params: calls.append((name, params)))
     db.verify_ingredient("colorant", {"inci_name": "CI 77891", "ref_no": "12345"})
     assert calls == [("apply_cosing_verification", {"p_id": "colorant", "p_record": {**record, "otherNames": ["Safe Alias"]}})]
+
+
+def test_submission_payload_preserves_cosing_annex_entries(monkeypatch):
+    calls = []
+    monkeypatch.setattr(db, "rpc", lambda name, params: calls.append((name, params)))
+    monkeypatch.setattr(db, "client", lambda: EmptyPhotosClient())
+    tokens = [{"position": 0, "raw_text": "Linalool", "evidence": {"cosing_record": {
+        "casNo": "78-70-6", "annexEntries": [{"annex": "III", "referenceNo": "84", "conditions": "Label above thresholds"}],
+    }}}]
+    db.finish_job({"id": "submission", "job": {"locked_at": "claim-time"}}, tokens, None, [])
+    assert calls[0][0] == "complete_submission_verification"
+    assert calls[0][1]["p_tokens"] == tokens

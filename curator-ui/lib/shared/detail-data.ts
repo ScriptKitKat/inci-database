@@ -14,6 +14,8 @@ export const ingredientChildTables = [
   "ingredient_notes",
   "ingredient_warnings",
   "ingredient_regulations",
+  "ingredient_eu_annex_entries",
+  "ingredient_regulatory_flags",
   "ingredient_sources",
   "ingredient_functions",
   "ingredient_tags",

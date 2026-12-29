@@ -462,6 +462,8 @@ it("filters verification children and both sides of references and interactions,
     "ingredient_notes",
     "ingredient_warnings",
     "ingredient_regulations",
+    "ingredient_eu_annex_entries",
+    "ingredient_regulatory_flags",
     "ingredient_sources",
     "ingredient_functions",
     "ingredient_tags",
@@ -512,8 +514,8 @@ it("filters verification children and both sides of references and interactions,
     },
   ];
   const data = await loadVerifyDetail(id);
-  expect(requests).toHaveLength(20);
-  expect(Object.keys(data)).toHaveLength(20);
+  expect(requests).toHaveLength(22);
+  expect(Object.keys(data)).toHaveLength(22);
   for (const table of children) {
     expect(requestFor(table).filters).toEqual([["eq", "ingredient_id", id]]);
     expect(data[table as keyof typeof data]).toHaveLength(1);
@@ -524,6 +526,8 @@ it("filters verification children and both sides of references and interactions,
   expect(requestFor("submission_tokens").filters).toEqual([
     ["or", `ingredient_id.eq.${id},suggested_ingredient_id.eq.${id}`, null],
   ]);
+  expect(requestFor("ingredient_eu_annex_entries").orders).toEqual(["ingredient_id", "annex", "reference_no"]);
+  expect(requestFor("ingredient_regulatory_flags").orders).toEqual(["ingredient_id", "source", "reference_key"]);
   expect(data.ingredient_interactions.map((row) => row.id)).toEqual(["a", "b"]);
   expect(data.submission_tokens.map((row) => row.id)).toEqual([
     "token",
@@ -580,7 +584,7 @@ it("keeps scoped ingredient activity including removed children, draft history a
     },
   ];
   const data = await loadIngredientDetail(id);
-  expect(requests).toHaveLength(21);
+  expect(requests).toHaveLength(23);
   expect(data.audit_log.map((row) => row.id)).toEqual([
     "reverse",
     "draft",
@@ -600,7 +604,7 @@ it("skips queries for empty related ID sets", async () => {
   expect(data.product_formulas).toEqual([]);
   expect(data.products).toEqual([]);
   expect(data.submissions).toEqual([]);
-  expect(requests).toHaveLength(17);
+  expect(requests).toHaveLength(19);
   expect(
     requests.some((request) =>
       ["product_formulas", "products", "submissions"].includes(request.table),

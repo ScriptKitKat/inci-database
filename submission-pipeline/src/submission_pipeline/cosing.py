@@ -118,7 +118,7 @@ def lookup_exact(name: str) -> dict[str, str] | None:
             and metadata_values(row, "inciName")[0].casefold() == query_name.casefold()
         ]
         ingredients = preferred([row for row in matches if row.get("itemType") == ["ingredient"]])
-        substances = preferred([row for row in matches if row.get("itemType") == ["substance"]])
+        substances = preferred([row for row in matches if "substance" in metadata_values(row, "itemType")])
         choices = ingredients or substances
         unique = {
             metadata_values(row, "substanceId")[0]: row
@@ -185,7 +185,7 @@ def lookup_reference(ref: str) -> dict[str, Any]:
     ]
     ingredients = preferred([row for row in eligible if row.get("itemType") == ["ingredient"]])
     if not ingredients:
-        substances = preferred([row for row in eligible if row.get("itemType") == ["substance"]])
+        substances = preferred([row for row in eligible if "substance" in metadata_values(row, "itemType")])
         if len(substances) != 1:
             raise ValueError("active CosIng ingredient not found uniquely")
         substance = substances[0]
@@ -237,10 +237,15 @@ def ingredient_record(ref: str, metadata: dict[str, Any]) -> dict[str, Any]:
     names = values("inciName")
     if len(names) != 1:
         raise ValueError("invalid CosIng INCI name")
+    substances, annex_entries = ingredient_annex_entries(metadata)
+    cas_numbers = values("casNo") or list(dict.fromkeys(
+        cas for substance in substances for cas in metadata_values(substance, "casNo")
+    ))
     return {
         "substanceId": ref,
         "inciName": names[0],
-        "casNo": " / ".join(values("casNo")) or None,
+        "casNo": " / ".join(cas_numbers) or None,
+        "annexEntries": annex_entries,
         "ecNo": " / ".join(values("ecNo")) or None,
         "functionName": list(dict.fromkeys(values("functionName"))),
         "otherNames": list(
@@ -251,3 +256,50 @@ def ingredient_record(ref: str, metadata: dict[str, Any]) -> dict[str, Any]:
             )
         ),
     }
+
+
+def ingredient_annex_entries(
+    metadata: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    restriction = metadata.get("cosmeticRestriction", "")
+    if isinstance(restriction, list):
+        restriction = "\n".join(restriction)
+    if not isinstance(restriction, str):
+        raise ValueError("invalid CosIng cosmeticRestriction")
+    references = list(dict.fromkeys(re.findall(r"\b(II|III|IV|V|VI)/([0-9]+[a-z]?)\b", restriction)))
+    linked = list(dict.fromkeys(metadata_values(metadata, "identifiedIngredient")))
+    if any(not re.fullmatch(r"[0-9]+", ref) for ref in linked):
+        raise ValueError("invalid CosIng annex reference")
+    records = search_records(
+        [{"terms": {"substanceId": linked}}], max(100, len(linked))
+    ) if linked else []
+    substances = [
+        row for row in records
+        if "substance" in metadata_values(row, "itemType")
+        and any(ref in linked for ref in metadata_values(row, "substanceId"))
+        and record_status(row) != "inactive"
+    ]
+
+    def clean_values(row: dict[str, Any], key: str) -> list[str]:
+        return [value for value in metadata_values(row, key) if value.casefold() != "<empty>"]
+
+    entries = []
+    for annex, reference in references:
+        matches = [
+            row for row in substances
+            if annex in clean_values(row, "annexNo") and reference in clean_values(row, "refNo")
+        ]
+
+        def detail(keys: tuple[str, ...]) -> str | None:
+            return "\n".join(dict.fromkeys(
+                value for row in matches for key in keys for value in clean_values(row, key)
+            )) or None
+
+        entries.append({
+            "annex": annex,
+            "referenceNo": reference,
+            "maxConcentration": detail(("maximumConcentration",)),
+            "productTypes": detail(("productTypeBodyParts",)),
+            "conditions": detail(("wordingOfConditions", "other", "otherRestrictions")),
+        })
+    return substances, entries

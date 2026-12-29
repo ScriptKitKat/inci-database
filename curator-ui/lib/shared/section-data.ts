@@ -4,6 +4,8 @@ export const sectionTables = {
   submissions: ["submissions", "submission_jobs"],
   brands: ["brands", "products"],
   ingredients: [
+    "ingredient_eu_annex_entries",
+    "ingredient_regulatory_flags",
     "ingredients",
     "ingredient_aliases",
     "ingredient_profiles",

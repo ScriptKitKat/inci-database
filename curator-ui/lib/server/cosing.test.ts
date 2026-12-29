@@ -57,6 +57,7 @@ it("fetches reference metadata, deduplicates enrichment, caches the API key and 
     substanceId: "34040",
     inciName: "GLYCERIN",
     casNo: "56-81-5",
+    annexEntries: [],
     ecNo: "200-289-5",
     functionName: ["HUMECTANT"],
     otherNames: ["Glycerin", "glycerol"],
@@ -114,7 +115,7 @@ function mockRecords(records: Record<string, Record<string, unknown>[]>) {
         reader.readAsText(query);
       });
       const clause = JSON.parse(text).bool.must[0];
-      const ref = clause.term?.substanceId ?? clause.text.query;
+      const ref = clause.term?.substanceId ?? clause.terms?.substanceId.join(",") ?? clause.text.query;
       requested.push(ref);
       return {
         ok: true,
@@ -141,12 +142,13 @@ it("resolves a substance to its single active ingredient and merges only useful 
     inciName: "ETHYLHEXYL METHOXYCINNAMATE",
     resolvedFromSubstanceRef: "28816",
     casNo: null,
+    annexEntries: [],
     ecNo: null,
     functionName: ["LIGHT STABILIZER", "UV ABSORBER", "UV FILTER"],
     otherNames: ["octinoxate", "2-Ethylhexyl 4-methoxycinnamate", substanceName],
   });
   expect(record.otherNames).not.toContain(description);
-  expect(requested).toEqual(["28816", "28816", "33886"]);
+  expect(requested).toEqual(["28816", "28816", "33886", "28816"]);
 });
 
 it("rejects substances linked to multiple ingredient refs and lists the candidates", async () => {
@@ -316,6 +318,7 @@ it("finds a case-insensitive exact active ingredient and deduplicates its ref", 
     substanceId: "55223",
     inciName: "CAMELLIA SINENSIS LEAF WATER",
     casNo: null,
+    annexEntries: [],
     ecNo: null,
     functionName: [],
     otherNames: [],
@@ -393,11 +396,12 @@ it("escapes the name query and resolves a unique exact substance to its ingredie
     inciName: "ETHYLHEXYL METHOXYCINNAMATE",
     resolvedFromSubstanceRef: "28816",
     casNo: null,
+    annexEntries: [],
     ecNo: null,
     functionName: ["LIGHT STABILIZER", "UV ABSORBER", "UV FILTER"],
     otherNames: ["octinoxate", "2-Ethylhexyl 4-methoxycinnamate", substanceName],
   });
-  expect(requested).toEqual([escapedName, "33886"]);
+  expect(requested).toEqual([escapedName, "33886", "28816"]);
 });
 
 const teaTreeMetadata = {
@@ -417,6 +421,7 @@ it.each([{ status: [] }, { status: null }, { status: undefined }, { status: [""]
       substanceId: "102660",
       inciName: "MELALEUCA ALTERNIFOLIA LEAF OIL",
       casNo: "68647-73-4",
+      annexEntries: [],
       ecNo: null,
       functionName: [],
       otherNames: [],
@@ -496,4 +501,37 @@ it("keeps distinct blank-status matches ambiguous for a name lookup", async () =
   await expect(
     searchCosingByName("MELALEUCA ALTERNIFOLIA LEAF OIL"),
   ).rejects.toThrow(noExactMatch);
+});
+
+it("fetches all linked annex substances together and preserves conditions", async () => {
+  const queries: unknown[] = [];
+  const metadata = { ...teaTreeMetadata, substanceId: ["123"], inciName: ["METHYLISOTHIAZOLINONE"], casNo: ["2682-20-4"], cosmeticRestriction: "V/57\r\nV/39\r\nV/57", identifiedIngredient: ["28785", "31073"] };
+  vi.stubGlobal("fetch", vi.fn(async (_url: unknown, options?: RequestInit) => {
+    if (!options?.body) return { ok: true, json: async () => ({ euSearchApiKey: "test-key" }) };
+    const query = await requestQuery([_url, options]);
+    queries.push(query.bool.must[0]);
+    const rows = query.bool.must[0].terms ? [
+      { itemType: ["substance"], substanceId: ["28785"], annexNo: ["V"], refNo: ["57"], maximumConcentration: ["0,0015 % Rinse-off products"], productTypeBodyParts: ["Rinse-off"], wordingOfConditions: ["Avoid eyes"], other: ["Avoid eyes", "Labelling"], otherRestrictions: ["<empty>"] },
+      { itemType: ["substance"], substanceId: ["31073"], annexNo: ["V"], refNo: ["39"] },
+    ] : [metadata];
+    return { ok: true, json: async () => ({ results: rows.map((metadata) => ({ metadata })) }) };
+  }));
+  const record = await fetchCosingRecord("123");
+  expect(queries).toEqual([{ term: { substanceId: "123" } }, { terms: { substanceId: ["28785", "31073"] } }]);
+  expect(record.annexEntries).toEqual([
+    { annex: "V", referenceNo: "57", maxConcentration: "0,0015 % Rinse-off products", productTypes: "Rinse-off", conditions: "Avoid eyes\nLabelling" },
+    { annex: "V", referenceNo: "39", maxConcentration: null, productTypes: null, conditions: null },
+  ]);
+});
+
+it("fills an empty ingredient CAS from its linked annex substance", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (_url: unknown, options?: RequestInit) => {
+    if (!options?.body) return { ok: true, json: async () => ({ euSearchApiKey: "test-key" }) };
+    const query = await requestQuery([_url, options]);
+    const metadata = query.bool.must[0].terms
+      ? { itemType: ["substance"], substanceId: ["29656"], annexNo: ["II"], refNo: ["371"], casNo: ["70-30-4"] }
+      : { itemType: ["ingredient"], substanceId: ["123"], inciName: ["HEXACHLOROPHENE"], cosmeticRestriction: "II/371", identifiedIngredient: ["29656"], casNo: [] };
+    return { ok: true, json: async () => ({ results: [{ metadata }] }) };
+  }));
+  expect(await fetchCosingRecord("123")).toEqual(expect.objectContaining({ casNo: "70-30-4", annexEntries: [expect.objectContaining({ annex: "II", referenceNo: "371" })] }));
 });
