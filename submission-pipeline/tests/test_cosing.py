@@ -76,6 +76,7 @@ def test_reference_lookup_collects_blank_field_enrichment(monkeypatch):
     assert record == {
         "substanceId": "34040", "inciName": "GLYCERIN", "casNo": "56-81-5", "ecNo": "200-289-5",
         "functionName": ["HUMECTANT"], "otherNames": ["Glycerin", "glycerol", "glycerolum"],
+        "annexEntries": [],
     }
     assert '"substanceId": "34040"' in calls[0]["files"]["query"][1]
     value["results"] = []
@@ -98,3 +99,46 @@ def test_reference_lookup_rejects_malformed_fields(monkeypatch):
     monkeypatch.setattr(cosing.httpx, "post", lambda *args, **kwargs: Response())
     with pytest.raises(ValueError, match="invalid CosIng casNo"):
         cosing.lookup_reference("34040")
+
+
+def test_annex_entries_are_fetched_together_and_joined(monkeypatch):
+    ingredient = {
+        "itemType": ["ingredient"], "substanceId": ["566"], "inciName": ["METHYLISOTHIAZOLINONE"],
+        "cosmeticRestriction": "V/57\r\nV/39\r\nV/57", "identifiedIngredient": ["28785", "31073"],
+        "casNo": ["2682-20-4"],
+    }
+    calls = []
+    substances = [
+        {"itemType": ["substance"], "substanceId": ["28785"], "annexNo": ["V"], "refNo": ["57"],
+         "maximumConcentration": ["0,0015 % Rinse-off products"], "productTypeBodyParts": ["Rinse-off"],
+         "wordingOfConditions": ["Avoid contact with eyes"], "other": ["Avoid contact with eyes", "Labelling"],
+         "otherRestrictions": ["<empty>", " "]},
+        {"itemType": ["substance"], "substanceId": ["31073"], "annexNo": ["V"], "refNo": ["39"],
+         "maximumConcentration": ["0.0015%"]},
+    ]
+
+    def search(query, size=100):
+        calls.append(query)
+        return [ingredient] if len(calls) == 1 else substances
+
+    monkeypatch.setattr(cosing, "search_records", search)
+    record = cosing.lookup_reference("566")
+    assert calls == [[{"term": {"substanceId": "566"}}], [{"terms": {"substanceId": ["28785", "31073"]}}]]
+    assert record["annexEntries"] == [
+        {"annex": "V", "referenceNo": "57", "maxConcentration": "0,0015 % Rinse-off products",
+         "productTypes": "Rinse-off", "conditions": "Avoid contact with eyes\nLabelling"},
+        {"annex": "V", "referenceNo": "39", "maxConcentration": "0.0015%", "productTypes": None, "conditions": None},
+    ]
+
+
+def test_substance_cas_fills_empty_ingredient_cas(monkeypatch):
+    substance = {"itemType": ["substance"], "substanceId": ["29656"], "annexNo": ["II"], "refNo": ["371"], "casNo": ["70-30-4"]}
+    monkeypatch.setattr(cosing, "search_records", lambda *args: [substance])
+    record = cosing.ingredient_record("123", {"inciName": ["HEXACHLOROPHENE"], "cosmeticRestriction": "II/371", "identifiedIngredient": ["29656"]})
+    assert record["casNo"] == "70-30-4"
+    assert record["annexEntries"][0]["annex"] == "II"
+
+
+def test_empty_restrictions_do_not_fetch_substances(monkeypatch):
+    monkeypatch.setattr(cosing, "search_records", lambda *args: pytest.fail("unexpected network call"))
+    assert cosing.ingredient_record("34040", {"inciName": ["GLYCERIN"], "cosmeticRestriction": ""})["annexEntries"] == []

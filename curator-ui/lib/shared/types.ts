@@ -144,6 +144,36 @@ export type Interaction = {
   message: string;
   source_id: string | null;
 };
+export type EuAnnexEntry = {
+  ingredient_id: string;
+  annex: "II" | "III" | "IV" | "V" | "VI";
+  reference_no: string;
+  status: "prohibited" | "restricted" | "allowed";
+  max_concentration: string | null;
+  product_types: string | null;
+  conditions: string | null;
+};
+export type RegulatoryFlag = {
+  ingredient_id: string;
+  reference_key: string;
+  label: string;
+} & (
+  | {
+      source: "eu_fragrance_allergen";
+      details: {
+        leave_on_threshold_percent: number;
+        rinse_off_threshold_percent: number;
+      };
+    }
+  | {
+      source: "echa_skin_sensitizer";
+      details: { classification: string; hazard_statement: string };
+    }
+  | {
+      source: "fda_cosmetic";
+      details: { status: "prohibited" | "restricted"; summary: string };
+    }
+);
 export type Snapshot = {
   brands: Brand[];
   products: Product[];
@@ -163,6 +193,8 @@ export type Snapshot = {
   ingredient_notes: Note[];
   ingredient_warnings: Warning[];
   ingredient_regulations: Regulation[];
+  ingredient_eu_annex_entries: EuAnnexEntry[];
+  ingredient_regulatory_flags: RegulatoryFlag[];
   ingredient_interactions: Interaction[];
   ingredient_sources: {
     ingredient_id: string;

@@ -21,6 +21,11 @@ export function IngredientsList({
   const [sort, setSort] = useState("unrated");
   const aliasGroups = ingredientAliasGroups(data.ingredient_aliases);
   const rows = ingredientRows(data, query, filter, sort);
+  const regulated = new Set(
+    [...data.ingredient_regulatory_flags, ...data.ingredient_eu_annex_entries].map(
+      (row) => row.ingredient_id,
+    ),
+  );
   return (
     <>
       <span className="eyebrow">THE INGREDIENT LIBRARY</span>
@@ -84,6 +89,9 @@ export function IngredientsList({
                 <Link href={`/ingredients?id=${i.id}`}>
                   {ingredientDisplayName(i.inci_name)}
                 </Link>
+                {regulated.has(i.id) && (
+                  <span className="chip">Regulations / allergens</span>
+                )}
                 <small>
                   {ingredientAliases(aliasGroups.get(i.id) ?? [], i.id, query)
                     .map((a) => ingredientDisplayName(a.alias))

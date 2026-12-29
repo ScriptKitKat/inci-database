@@ -71,6 +71,8 @@ function fixture(): Snapshot {
     ingredient_notes: [],
     ingredient_warnings: [],
     ingredient_regulations: [],
+    ingredient_eu_annex_entries: [],
+    ingredient_regulatory_flags: [],
     ingredient_interactions: [],
     ingredient_sources: [],
     ingredient_functions: [],

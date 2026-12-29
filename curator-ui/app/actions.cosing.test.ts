@@ -29,6 +29,7 @@ const ingredientRecord = {
   inciName: canonicalName,
   casNo: null,
   ecNo: null,
+  annexEntries: [{ annex: "VI", referenceNo: "12", maxConcentration: "10%", productTypes: null, conditions: null }],
   functionName: ["UV FILTER"],
   otherNames: [substanceName, "octinoxate"],
 };

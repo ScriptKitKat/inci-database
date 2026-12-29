@@ -1,4 +1,5 @@
 "use client";
+import { IngredientRegulations } from "./IngredientRegulations";
 import type { IngredientDetailData } from "@/lib/shared/detail-data";
 import { ingredientDisplayName } from "@/lib/shared/workspace";
 import Link from "next/link";
@@ -754,6 +755,7 @@ export function IngredientSections({ ingredient, data }: Props) {
           <Warnings {...props} />
         </Block>
       </Category>
+      <IngredientRegulations ingredientId={props.ingredient.id} data={props.data} />
       <Category number={5} title="Regulation">
         <Regulations {...props} />
       </Category>

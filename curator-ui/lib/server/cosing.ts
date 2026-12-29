@@ -33,7 +33,16 @@ export type CosingRecord = {
   ecNo: string | null;
   functionName: string[];
   otherNames: string[];
+  annexEntries: CosingAnnexEntry[];
   resolvedFromSubstanceRef?: string;
+};
+
+export type CosingAnnexEntry = {
+  annex: string;
+  referenceNo: string;
+  maxConcentration: string | null;
+  productTypes: string | null;
+  conditions: string | null;
 };
 
 type Metadata = Record<string, unknown>;
@@ -119,14 +128,23 @@ function metadataValues(metadata: Metadata, key: string): string[] {
   return value.map((v: string) => v.trim()).filter(Boolean);
 }
 
-function ingredientRecord(ref: string, metadata: Metadata): CosingRecord {
+async function ingredientRecord(
+  ref: string,
+  metadata: Metadata,
+): Promise<CosingRecord> {
   const values = (key: string) => metadataValues(metadata, key);
   const names = values("inciName");
   if (names.length !== 1) throw new Error("Invalid CosIng INCI name");
+  const { substances, annexEntries } = await ingredientAnnexEntries(metadata);
+  const casNumbers = values("casNo");
+  const substanceCasNumbers = [
+    ...new Set(substances.flatMap((row) => metadataValues(row, "casNo"))),
+  ];
   return {
     substanceId: ref,
     inciName: names[0],
-    casNo: values("casNo").join(" / ") || null,
+    casNo: (casNumbers.length ? casNumbers : substanceCasNumbers).join(" / ") || null,
+    annexEntries,
     ecNo: values("ecNo").join(" / ") || null,
     functionName: [...new Set(values("functionName"))],
     otherNames: [
@@ -170,7 +188,7 @@ async function resolveSubstanceRecord(
   if (linkedRefs.length !== 1 || linkedRefs[0] === ref) throw new Error(notFound);
   const linked = await findActiveRecords(linkedRefs[0], "ingredient");
   if (linked.length !== 1) throw new Error(notFound);
-  const record = ingredientRecord(linkedRefs[0], linked[0]);
+  const record = await ingredientRecord(linkedRefs[0], linked[0]);
   record.otherNames = [
     ...new Set([
       ...record.otherNames,
@@ -268,4 +286,52 @@ async function lookupExactCosingName(name: string): Promise<CosingRecord> {
   }
   throw new Error(noExactMatch);
 }
-
+async function ingredientAnnexEntries(metadata: Metadata) {
+  const raw = metadata.cosmeticRestriction ?? "";
+  const restriction = Array.isArray(raw) ? raw.join("\n") : raw;
+  if (typeof restriction !== "string")
+    throw new Error("Invalid CosIng cosmeticRestriction");
+  const references = [
+    ...new Set(
+      [...restriction.matchAll(/\b(II|III|IV|V|VI)\/([0-9]+[a-z]?)\b/g)].map(
+        (match) => `${match[1]}/${match[2]}`,
+      ),
+    ),
+  ];
+  const linked = [...new Set(metadataValues(metadata, "identifiedIngredient"))];
+  if (linked.some((ref) => !/^[0-9]+$/.test(ref)))
+    throw new Error("Invalid CosIng annex reference");
+  const records = linked.length
+    ? await searchRecords(
+        [{ terms: { substanceId: linked } }],
+        String(Math.max(100, linked.length)),
+      )
+    : [];
+  const substances = records.filter(
+    (row) =>
+      metadataValues(row, "itemType").includes("substance") &&
+      metadataValues(row, "substanceId").some((ref) => linked.includes(ref)) &&
+      cosingStatus(row) !== "inactive",
+  );
+  const cleanValues = (row: Metadata, key: string) =>
+    metadataValues(row, key).filter((value) => value.toLowerCase() !== "<empty>");
+  const annexEntries: CosingAnnexEntry[] = references.map((key) => {
+    const [annex, referenceNo] = key.split("/");
+    const matches = substances.filter(
+      (row) =>
+        cleanValues(row, "annexNo").includes(annex) &&
+        cleanValues(row, "refNo").includes(referenceNo),
+    );
+    const detail = (keys: string[]) =>
+      [...new Set(matches.flatMap((row) => keys.flatMap((field) => cleanValues(row, field))))]
+        .join("\n") || null;
+    return {
+      annex,
+      referenceNo,
+      maxConcentration: detail(["maximumConcentration"]),
+      productTypes: detail(["productTypeBodyParts"]),
+      conditions: detail(["wordingOfConditions", "other", "otherRestrictions"]),
+    };
+  });
+  return { substances, annexEntries };
+}
